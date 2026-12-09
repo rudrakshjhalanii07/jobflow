@@ -1,0 +1,85 @@
+import type { Metadata } from "next";
+import { Suspense } from "react";
+import { PageBody, PageHeader } from "@/components/page";
+import { MatchSettingsForm } from "@/components/settings/match-settings-form";
+import { ProfileForm } from "@/components/settings/profile-form";
+import { TechStackEditor } from "@/components/settings/tech-stack-editor";
+import { Skeleton } from "@/components/ui/skeleton";
+import { requireOnboardedUser } from "@/lib/auth";
+import { parseMatchSettings } from "@/lib/matching/classify";
+import { RULE_VERSION } from "@/lib/matching/dictionary";
+import { loadStack } from "@/lib/profile";
+
+export const metadata: Metadata = { title: "Settings" };
+
+const SECTIONS = [
+  ["profile", "Profile"],
+  ["stack", "Tech stack"],
+  ["matching", "Matching"],
+  ["integrations", "Integrations"],
+] as const;
+
+async function SettingsContent() {
+  const { supabase, user, profile } = await requireOnboardedUser();
+  const stack = await loadStack(supabase, user.id);
+
+  return (
+    <div className="space-y-16">
+      <section id="profile" className="scroll-mt-20 space-y-6">
+        <h2 className="text-2xl">Profile</h2>
+        <ProfileForm profile={profile} />
+      </section>
+
+      <section id="stack" className="scroll-mt-20 space-y-3">
+        <h2 className="text-2xl">Tech stack</h2>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Jobs are sorted by how their descriptions overlap with this. Saving re-matches every job you have.
+        </p>
+        <TechStackEditor initial={stack} />
+      </section>
+
+      <section id="matching" className="scroll-mt-20 space-y-3">
+        <h2 className="text-2xl">Matching thresholds</h2>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Rule-based and deterministic: no AI service is involved. Rules version {RULE_VERSION}.
+        </p>
+        <MatchSettingsForm settings={parseMatchSettings(profile.match_settings)} />
+      </section>
+
+      <section id="integrations" className="scroll-mt-20 space-y-3">
+        <h2 className="text-2xl">Integrations</h2>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Job sources (Greenhouse, Lever, Ashby, Remotive, Arbeitnow), Gmail and n8n are configured here from milestone 3.
+          Until then, add jobs by hand from Discover. Everything else works without them.
+        </p>
+      </section>
+    </div>
+  );
+}
+
+export default function SettingsPage() {
+  return (
+    <>
+      <PageHeader title="Settings" description="Your profile, your stack and how jobs are sorted." />
+      <nav aria-label="Settings sections" className="sticky top-14 z-20 flex gap-1 overflow-x-auto border-b border-border bg-background/95 px-5 py-2 backdrop-blur lg:top-0 lg:px-10">
+        {SECTIONS.map(([id, label]) => (
+          <a key={id} href={`#${id}`} className="rounded-md px-3 py-1.5 text-sm whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground">
+            {label}
+          </a>
+        ))}
+      </nav>
+      <PageBody>
+        <Suspense
+          fallback={
+            <div className="max-w-3xl space-y-4" role="status" aria-label="Loading">
+              <Skeleton className="h-7 w-40" />
+              <Skeleton className="h-64 w-full" />
+            </div>
+          }
+        >
+          <SettingsContent />
+        </Suspense>
+      </PageBody>
+    </>
+  );
+}

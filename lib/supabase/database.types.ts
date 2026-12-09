@@ -1,0 +1,886 @@
+// Generated from the live schema (Supabase type generator). Do not edit by
+// hand: regenerate after each migration (see DEVELOPMENT.md).
+
+export type Json =
+  | string
+  | number
+  | boolean
+  | null
+  | { [key: string]: Json | undefined }
+  | Json[]
+
+export type Database = {
+  __InternalSupabase: {
+    PostgrestVersion: "17.1"
+  }
+  public: {
+    Tables: {
+      activity_log: {
+        Row: {
+          action: string
+          application_id: string | null
+          created_at: string
+          details: NonNullable<Json>
+          entity_id: string | null
+          entity_type: string
+          id: string
+          job_id: string | null
+          user_id: string
+        }
+        Insert: {
+          action: string
+          application_id?: string | null
+          created_at?: string
+          details?: NonNullable<Json>
+          entity_id?: string | null
+          entity_type: string
+          id?: string
+          job_id?: string | null
+          user_id: string
+        }
+        Update: {
+          action?: string
+          application_id?: string | null
+          created_at?: string
+          details?: NonNullable<Json>
+          entity_id?: string | null
+          entity_type?: string
+          id?: string
+          job_id?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "activity_log_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "activity_log_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      applications: {
+        Row: {
+          applied_at: string | null
+          company_id: string | null
+          cover_letter: string | null
+          created_at: string
+          custom_status: string | null
+          id: string
+          interview_at: string | null
+          job_id: string
+          next_follow_up_at: string | null
+          notes: string | null
+          resume_version: string | null
+          salary_expectation: string | null
+          status: string
+          status_changed_at: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          applied_at?: string | null
+          company_id?: string | null
+          cover_letter?: string | null
+          created_at?: string
+          custom_status?: string | null
+          id?: string
+          interview_at?: string | null
+          job_id: string
+          next_follow_up_at?: string | null
+          notes?: string | null
+          resume_version?: string | null
+          salary_expectation?: string | null
+          status?: string
+          status_changed_at?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          applied_at?: string | null
+          company_id?: string | null
+          cover_letter?: string | null
+          created_at?: string
+          custom_status?: string | null
+          id?: string
+          interview_at?: string | null
+          job_id?: string
+          next_follow_up_at?: string | null
+          notes?: string | null
+          resume_version?: string | null
+          salary_expectation?: string | null
+          status?: string
+          status_changed_at?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "applications_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applications_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      companies: {
+        Row: {
+          created_at: string
+          domain: string | null
+          employee_range: string | null
+          funding_stage: string | null
+          id: string
+          industry: string | null
+          location: string | null
+          name: string
+          normalized_name: string
+          notes: string | null
+          updated_at: string
+          user_id: string
+          website: string | null
+        }
+        Insert: {
+          created_at?: string
+          domain?: string | null
+          employee_range?: string | null
+          funding_stage?: string | null
+          id?: string
+          industry?: string | null
+          location?: string | null
+          name: string
+          normalized_name: string
+          notes?: string | null
+          updated_at?: string
+          user_id: string
+          website?: string | null
+        }
+        Update: {
+          created_at?: string
+          domain?: string | null
+          employee_range?: string | null
+          funding_stage?: string | null
+          id?: string
+          industry?: string | null
+          location?: string | null
+          name?: string
+          normalized_name?: string
+          notes?: string | null
+          updated_at?: string
+          user_id?: string
+          website?: string | null
+        }
+        Relationships: []
+      }
+      contacts: {
+        Row: {
+          company_id: string | null
+          created_at: string
+          designation: string | null
+          email: string | null
+          email_source: string | null
+          id: string
+          linkedin_url: string | null
+          name: string
+          notes: string | null
+          role: string | null
+          source: string | null
+          updated_at: string
+          user_id: string
+          verification_status: string
+        }
+        Insert: {
+          company_id?: string | null
+          created_at?: string
+          designation?: string | null
+          email?: string | null
+          email_source?: string | null
+          id?: string
+          linkedin_url?: string | null
+          name: string
+          notes?: string | null
+          role?: string | null
+          source?: string | null
+          updated_at?: string
+          user_id: string
+          verification_status?: string
+        }
+        Update: {
+          company_id?: string | null
+          created_at?: string
+          designation?: string | null
+          email?: string | null
+          email_source?: string | null
+          id?: string
+          linkedin_url?: string | null
+          name?: string
+          notes?: string | null
+          role?: string | null
+          source?: string | null
+          updated_at?: string
+          user_id?: string
+          verification_status?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "contacts_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      follow_up_reminders: {
+        Row: {
+          application_id: string | null
+          completed_at: string | null
+          created_at: string
+          due_at: string
+          id: string
+          kind: string
+          note: string | null
+          notified_at: string | null
+          outreach_id: string | null
+          status: string
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          application_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          due_at: string
+          id?: string
+          kind: string
+          note?: string | null
+          notified_at?: string | null
+          outreach_id?: string | null
+          status?: string
+          title: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          application_id?: string | null
+          completed_at?: string | null
+          created_at?: string
+          due_at?: string
+          id?: string
+          kind?: string
+          note?: string | null
+          notified_at?: string | null
+          outreach_id?: string | null
+          status?: string
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "follow_up_reminders_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "follow_up_reminders_outreach_id_fkey"
+            columns: ["outreach_id"]
+            isOneToOne: false
+            referencedRelation: "outreach"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_matches: {
+        Row: {
+          computed_at: string
+          excluded_hits: string[]
+          job_id: string
+          matched_core: string[]
+          matched_learning: string[]
+          matched_secondary: string[]
+          missing: string[]
+          reasons: string[]
+          relevance: string
+          rule_version: number
+          user_id: string
+        }
+        Insert: {
+          computed_at?: string
+          excluded_hits?: string[]
+          job_id: string
+          matched_core?: string[]
+          matched_learning?: string[]
+          matched_secondary?: string[]
+          missing?: string[]
+          reasons?: string[]
+          relevance: string
+          rule_version: number
+          user_id: string
+        }
+        Update: {
+          computed_at?: string
+          excluded_hits?: string[]
+          job_id?: string
+          matched_core?: string[]
+          matched_learning?: string[]
+          matched_secondary?: string[]
+          missing?: string[]
+          reasons?: string[]
+          relevance?: string
+          rule_version?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_matches_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: true
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_sightings: {
+        Row: {
+          created_at: string
+          external_id: string | null
+          id: string
+          job_id: string
+          seen_at: string
+          source: string
+          source_run_id: string | null
+          url: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          external_id?: string | null
+          id?: string
+          job_id: string
+          seen_at?: string
+          source: string
+          source_run_id?: string | null
+          url?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          external_id?: string | null
+          id?: string
+          job_id?: string
+          seen_at?: string
+          source?: string
+          source_run_id?: string | null
+          url?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_sightings_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "job_sightings_source_run_fk"
+            columns: ["source_run_id"]
+            isOneToOne: false
+            referencedRelation: "source_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_technologies: {
+        Row: {
+          created_at: string
+          in_title: boolean
+          job_id: string
+          mentions: number
+          optional: boolean
+          tech_slug: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          in_title?: boolean
+          job_id: string
+          mentions?: number
+          optional?: boolean
+          tech_slug: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          in_title?: boolean
+          job_id?: string
+          mentions?: number
+          optional?: boolean
+          tech_slug?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_technologies_job_id_fkey"
+            columns: ["job_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      jobs: {
+        Row: {
+          apply_url: string | null
+          canonical_url: string | null
+          closed_at: string | null
+          company_id: string | null
+          company_name: string
+          created_at: string
+          description: string | null
+          description_html: string | null
+          employment_type: string | null
+          experience_max: number | null
+          experience_min: number | null
+          expires_at: string | null
+          external_id: string | null
+          fingerprint: string
+          first_seen_at: string
+          id: string
+          last_seen_at: string
+          location: string | null
+          notes: string | null
+          published_at: string | null
+          raw: Json | null
+          relevance: string | null
+          relevance_override: string | null
+          salary_currency: string | null
+          salary_max: number | null
+          salary_min: number | null
+          salary_period: string | null
+          source: string
+          source_metadata: NonNullable<Json>
+          source_url: string | null
+          title: string
+          triage_status: string
+          updated_at: string
+          user_id: string
+          workplace_type: string | null
+        }
+        Insert: {
+          apply_url?: string | null
+          canonical_url?: string | null
+          closed_at?: string | null
+          company_id?: string | null
+          company_name: string
+          created_at?: string
+          description?: string | null
+          description_html?: string | null
+          employment_type?: string | null
+          experience_max?: number | null
+          experience_min?: number | null
+          expires_at?: string | null
+          external_id?: string | null
+          fingerprint: string
+          first_seen_at?: string
+          id?: string
+          last_seen_at?: string
+          location?: string | null
+          notes?: string | null
+          published_at?: string | null
+          raw?: Json | null
+          relevance?: string | null
+          relevance_override?: string | null
+          salary_currency?: string | null
+          salary_max?: number | null
+          salary_min?: number | null
+          salary_period?: string | null
+          source: string
+          source_metadata?: NonNullable<Json>
+          source_url?: string | null
+          title: string
+          triage_status?: string
+          updated_at?: string
+          user_id: string
+          workplace_type?: string | null
+        }
+        Update: {
+          apply_url?: string | null
+          canonical_url?: string | null
+          closed_at?: string | null
+          company_id?: string | null
+          company_name?: string
+          created_at?: string
+          description?: string | null
+          description_html?: string | null
+          employment_type?: string | null
+          experience_max?: number | null
+          experience_min?: number | null
+          expires_at?: string | null
+          external_id?: string | null
+          fingerprint?: string
+          first_seen_at?: string
+          id?: string
+          last_seen_at?: string
+          location?: string | null
+          notes?: string | null
+          published_at?: string | null
+          raw?: Json | null
+          relevance?: string | null
+          relevance_override?: string | null
+          salary_currency?: string | null
+          salary_max?: number | null
+          salary_min?: number | null
+          salary_period?: string | null
+          source?: string
+          source_metadata?: NonNullable<Json>
+          source_url?: string | null
+          title?: string
+          triage_status?: string
+          updated_at?: string
+          user_id?: string
+          workplace_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "jobs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      outreach: {
+        Row: {
+          application_id: string | null
+          approved_at: string | null
+          body: string
+          channel: string
+          company_id: string | null
+          contact_id: string | null
+          created_at: string
+          gmail_draft_id: string | null
+          id: string
+          kind: string
+          replied_at: string | null
+          sent_at: string | null
+          status: string
+          subject: string | null
+          template_key: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          application_id?: string | null
+          approved_at?: string | null
+          body?: string
+          channel: string
+          company_id?: string | null
+          contact_id?: string | null
+          created_at?: string
+          gmail_draft_id?: string | null
+          id?: string
+          kind: string
+          replied_at?: string | null
+          sent_at?: string | null
+          status?: string
+          subject?: string | null
+          template_key?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          application_id?: string | null
+          approved_at?: string | null
+          body?: string
+          channel?: string
+          company_id?: string | null
+          contact_id?: string | null
+          created_at?: string
+          gmail_draft_id?: string | null
+          id?: string
+          kind?: string
+          replied_at?: string | null
+          sent_at?: string | null
+          status?: string
+          subject?: string | null
+          template_key?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "outreach_application_id_fkey"
+            columns: ["application_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outreach_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "outreach_contact_id_fkey"
+            columns: ["contact_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      profile_technologies: {
+        Row: {
+          category: string
+          created_at: string
+          custom_aliases: string[]
+          custom_label: string | null
+          id: string
+          tech_slug: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          category: string
+          created_at?: string
+          custom_aliases?: string[]
+          custom_label?: string | null
+          id?: string
+          tech_slug: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          category?: string
+          created_at?: string
+          custom_aliases?: string[]
+          custom_label?: string | null
+          id?: string
+          tech_slug?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      profiles: {
+        Row: {
+          created_at: string
+          employment_types: string[]
+          follow_up_settings: NonNullable<Json>
+          full_name: string | null
+          github_url: string | null
+          headline: string | null
+          id: string
+          linkedin_url: string | null
+          location: string | null
+          match_settings: NonNullable<Json>
+          onboarded_at: string | null
+          portfolio_url: string | null
+          preferred_locations: string[]
+          salary_currency: string | null
+          salary_min: number | null
+          salary_period: string | null
+          summary: string | null
+          target_roles: string[]
+          timezone: string | null
+          updated_at: string
+          workplace_types: string[]
+          years_experience: number | null
+        }
+        Insert: {
+          created_at?: string
+          employment_types?: string[]
+          follow_up_settings?: NonNullable<Json>
+          full_name?: string | null
+          github_url?: string | null
+          headline?: string | null
+          id: string
+          linkedin_url?: string | null
+          location?: string | null
+          match_settings?: NonNullable<Json>
+          onboarded_at?: string | null
+          portfolio_url?: string | null
+          preferred_locations?: string[]
+          salary_currency?: string | null
+          salary_min?: number | null
+          salary_period?: string | null
+          summary?: string | null
+          target_roles?: string[]
+          timezone?: string | null
+          updated_at?: string
+          workplace_types?: string[]
+          years_experience?: number | null
+        }
+        Update: {
+          created_at?: string
+          employment_types?: string[]
+          follow_up_settings?: NonNullable<Json>
+          full_name?: string | null
+          github_url?: string | null
+          headline?: string | null
+          id?: string
+          linkedin_url?: string | null
+          location?: string | null
+          match_settings?: NonNullable<Json>
+          onboarded_at?: string | null
+          portfolio_url?: string | null
+          preferred_locations?: string[]
+          salary_currency?: string | null
+          salary_min?: number | null
+          salary_period?: string | null
+          summary?: string | null
+          target_roles?: string[]
+          timezone?: string | null
+          updated_at?: string
+          workplace_types?: string[]
+          years_experience?: number | null
+        }
+        Relationships: []
+      }
+      source_configs: {
+        Row: {
+          config: NonNullable<Json>
+          created_at: string
+          enabled: boolean
+          id: string
+          last_run_at: string | null
+          last_status: string | null
+          name: string
+          source_type: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          config?: NonNullable<Json>
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_run_at?: string | null
+          last_status?: string | null
+          name: string
+          source_type: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          config?: NonNullable<Json>
+          created_at?: string
+          enabled?: boolean
+          id?: string
+          last_run_at?: string | null
+          last_status?: string | null
+          name?: string
+          source_type?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      source_runs: {
+        Row: {
+          created_at: string
+          duplicate_count: number
+          error_count: number
+          errors: NonNullable<Json>
+          fetched_count: number
+          finished_at: string | null
+          id: string
+          idempotency_key: string | null
+          inserted_count: number
+          source_config_id: string | null
+          source_type: string
+          started_at: string
+          status: string
+          trigger: string
+          updated_count: number
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          duplicate_count?: number
+          error_count?: number
+          errors?: NonNullable<Json>
+          fetched_count?: number
+          finished_at?: string | null
+          id?: string
+          idempotency_key?: string | null
+          inserted_count?: number
+          source_config_id?: string | null
+          source_type: string
+          started_at?: string
+          status?: string
+          trigger?: string
+          updated_count?: number
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          duplicate_count?: number
+          error_count?: number
+          errors?: NonNullable<Json>
+          fetched_count?: number
+          finished_at?: string | null
+          id?: string
+          idempotency_key?: string | null
+          inserted_count?: number
+          source_config_id?: string | null
+          source_type?: string
+          started_at?: string
+          status?: string
+          trigger?: string
+          updated_count?: number
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "source_runs_source_config_id_fkey"
+            columns: ["source_config_id"]
+            isOneToOne: false
+            referencedRelation: "source_configs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+    }
+    Views: {
+      [_ in never]: never
+    }
+    Functions: {
+      [_ in never]: never
+    }
+    Enums: {
+      [_ in never]: never
+    }
+    CompositeTypes: {
+      [_ in never]: never
+    }
+  }
+}
+
+type PublicSchema = Database["public"]
+
+export type Tables<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Row"]
+export type TablesInsert<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Insert"]
+export type TablesUpdate<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Update"]

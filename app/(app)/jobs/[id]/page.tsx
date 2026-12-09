@@ -1,0 +1,215 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { RelevanceMark } from "@/components/jobs/relevance";
+import { TechChip, chipsFor, type ChipKind } from "@/components/jobs/tech-chips";
+import { TriageButtons } from "@/components/jobs/triage-buttons";
+import { PageBody } from "@/components/page";
+import { Skeleton } from "@/components/ui/skeleton";
+import { requireOnboardedUser } from "@/lib/auth";
+import { SOURCE_LABELS, TRIAGE_LABELS, isOneOf, JOB_SOURCES, TRIAGE_STATUSES } from "@/lib/domain";
+import { absoluteDate, employmentLabel, formatExperience, formatSalary, relativeDate, workplaceLabel } from "@/lib/format";
+import { effectiveRelevance, getJob } from "@/lib/jobs/queries";
+import { JobNotes, RelevanceOverride } from "./job-controls";
+
+export const metadata: Metadata = { title: "Job" };
+
+const GROUPS: { kind: ChipKind; label: string }[] = [
+  { kind: "core", label: "Core matches" },
+  { kind: "secondary", label: "Secondary matches" },
+  { kind: "learning", label: "Learning" },
+  { kind: "excluded", label: "Excluded" },
+  { kind: "missing", label: "Not in your stack" },
+  { kind: "other", label: "Other" },
+];
+
+const sourceLabel = (s: string) => (isOneOf(JOB_SOURCES, s) ? SOURCE_LABELS[s] : s);
+
+async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const { supabase, user } = await requireOnboardedUser();
+  const job = await getJob(supabase, user.id, id);
+  if (!job) notFound();
+
+  const match = Array.isArray(job.job_matches) ? job.job_matches[0] : job.job_matches;
+  const chips = chipsFor(match, job.job_technologies);
+  const company = Array.isArray(job.companies) ? job.companies[0] : job.companies;
+  const link = job.apply_url ?? job.source_url;
+  const sources = [...new Set((job.job_sightings ?? []).map((s) => s.source))];
+  const facts: [string, string | null][] = [
+    ["Location", job.location],
+    ["Workplace", workplaceLabel(job.workplace_type)],
+    ["Employment", employmentLabel(job.employment_type)],
+    ["Experience", formatExperience(job.experience_min, job.experience_max)],
+    ["Salary", formatSalary(job)],
+    ["Posted", absoluteDate(job.published_at)],
+  ];
+  const inferred = (job.source_metadata as { inferred?: string[] } | null)?.inferred ?? [];
+
+  return (
+    <>
+      <header className="border-b border-border px-5 pt-8 pb-6 lg:px-10 lg:pt-10">
+        <Link href="/jobs" className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-4" /> Discover
+        </Link>
+        {sp.added === "1" && (
+          <p role="status" className="mb-5 rounded-md bg-brand-wash px-3 py-2 text-sm text-brand-ink">
+            Saved and matched against your stack.
+          </p>
+        )}
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0 space-y-2">
+            <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />
+            <h1 className="text-3xl leading-tight sm:text-4xl">{job.title}</h1>
+            <p className="text-base">
+              <span className="font-medium">{job.company_name}</span>
+              {job.location && <span className="text-muted-foreground"> · {job.location}</span>}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <TriageButtons jobId={job.id} status={job.triage_status} />
+            {link && (
+              <a
+                href={link}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex h-7 items-center gap-1 rounded-md bg-primary px-2.5 text-[0.8rem] font-medium text-primary-foreground hover:bg-primary/85"
+              >
+                Open posting <ArrowUpRight className="size-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <PageBody className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className="min-w-0 space-y-10">
+          <section aria-labelledby="stack" className="space-y-4">
+            <h2 id="stack" className="text-xl">
+              Stack match
+            </h2>
+            {match?.reasons?.length ? (
+              <ul className="space-y-1 text-sm text-muted-foreground">
+                {match.reasons.map((r: string) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            ) : null}
+            {chips.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                No technologies found in this posting{job.description ? "" : " (it has no description yet)"}.
+              </p>
+            ) : (
+              <dl className="space-y-3">
+                {GROUPS.map(({ kind, label }) => {
+                  const list = chips.filter((c) => c.kind === kind);
+                  if (!list.length) return null;
+                  return (
+                    <div key={kind} className="grid gap-2 sm:grid-cols-[10rem_1fr]">
+                      <dt className="pt-0.5 text-sm text-muted-foreground">{label}</dt>
+                      <dd className="flex flex-wrap gap-1.5">
+                        {list.map((c) => (
+                          <TechChip key={c.slug} slug={c.slug} kind={c.kind} optional={c.optional} />
+                        ))}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            )}
+          </section>
+
+          <section aria-labelledby="description" className="space-y-4">
+            <h2 id="description" className="text-xl">
+              Description
+            </h2>
+            {job.description ? (
+              <div className="max-w-[70ch] text-[0.95rem] leading-relaxed whitespace-pre-wrap">{job.description}</div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                No description was captured for this job.{link && " Open the posting to read it."}
+              </p>
+            )}
+          </section>
+        </div>
+
+        <aside className="space-y-8 text-sm">
+          <section className="space-y-3">
+            <h2 className="text-lg">Details</h2>
+            <dl className="divide-y divide-border border-y border-border">
+              {facts.map(([k, val]) => (
+                <div key={k} className="flex justify-between gap-4 py-2">
+                  <dt className="text-muted-foreground">{k}</dt>
+                  <dd className="text-right">{val ?? <span className="text-muted-foreground">—</span>}</dd>
+                </div>
+              ))}
+            </dl>
+            {inferred.length > 0 && (
+              <p className="text-xs text-muted-foreground">Some details were read from the description: check them against the posting.</p>
+            )}
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-lg">Relevance</h2>
+            <RelevanceOverride jobId={job.id} override={job.relevance_override} />
+          </section>
+
+          <section className="space-y-3">
+            <h2 className="text-lg">Notes</h2>
+            <JobNotes jobId={job.id} notes={job.notes} />
+          </section>
+
+          {company && (
+            <section className="space-y-2">
+              <h2 className="text-lg">Company</h2>
+              <p className="font-medium">{company.name}</p>
+              {company.website && (
+                <a href={company.website} target="_blank" rel="noopener noreferrer" className="text-muted-foreground underline underline-offset-4">
+                  {company.website.replace(/^https?:\/\//, "")}
+                </a>
+              )}
+              {[company.industry, company.employee_range, company.funding_stage].filter(Boolean).length > 0 && (
+                <p className="text-muted-foreground">
+                  {[company.industry, company.employee_range, company.funding_stage].filter(Boolean).join(" · ")}
+                </p>
+              )}
+            </section>
+          )}
+
+          <section className="space-y-2 text-muted-foreground">
+            <h2 className="text-lg text-foreground">Source</h2>
+            <p>
+              Found via {sources.length ? sources.map(sourceLabel).join(", ") : sourceLabel(job.source)}.
+            </p>
+            <p>
+              First seen {relativeDate(job.first_seen_at)}, last seen {relativeDate(job.last_seen_at)}.
+            </p>
+            <p>Status: {isOneOf(TRIAGE_STATUSES, job.triage_status) ? TRIAGE_LABELS[job.triage_status] : job.triage_status}</p>
+            <p>Updated {absoluteDate(job.updated_at)}</p>
+          </section>
+        </aside>
+      </PageBody>
+    </>
+  );
+}
+
+function DetailSkeleton() {
+  return (
+    <div className="space-y-4 px-5 py-10 lg:px-10" role="status" aria-label="Loading">
+      <Skeleton className="h-3 w-24" />
+      <Skeleton className="h-9 w-2/3" />
+      <Skeleton className="h-4 w-1/3" />
+      <Skeleton className="mt-10 h-40 w-full max-w-3xl" />
+    </div>
+  );
+}
+
+export default function JobPage(props: PageProps<"/jobs/[id]">) {
+  return (
+    <Suspense fallback={<DetailSkeleton />}>
+      <JobDetail {...props} />
+    </Suspense>
+  );
+}
