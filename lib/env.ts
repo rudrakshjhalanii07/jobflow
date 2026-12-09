@@ -21,10 +21,12 @@ export function publicEnv() {
 }
 
 // Server-only secrets for background ingestion. Never prefix with NEXT_PUBLIC_.
+// Trimmed: values pasted into a dashboard or CLI prompt often carry a newline,
+// which the Supabase API rejects as "Invalid API key".
 const ingestSchema = z.object({
-  SUPABASE_SECRET_KEY: z.string().min(20),
-  JOBFLOW_OWNER_USER_ID: z.uuid(),
-  INGEST_WEBHOOK_SECRET: z.string().min(32),
+  SUPABASE_SECRET_KEY: z.string().trim().min(20),
+  JOBFLOW_OWNER_USER_ID: z.string().trim().pipe(z.uuid()),
+  INGEST_WEBHOOK_SECRET: z.string().trim().min(32),
 });
 
 export type IngestEnv = z.infer<typeof ingestSchema>;
