@@ -1,21 +1,18 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { SOURCE_LABELS, isOneOf, JOB_SOURCES } from "@/lib/domain";
-import { effectiveRelevance, type JobListItem } from "@/lib/jobs/queries";
+import { ApplicationBadge } from "@/components/applications/application-badge";
+import { effectiveRelevance, firstOf, type JobListItem } from "@/lib/jobs/queries";
 import { employmentLabel, formatExperience, formatSalary, relativeDate, workplaceUnlessInLocation } from "@/lib/format";
 import { RelevanceMark } from "./relevance";
 import { TechChip, chipsFor } from "./tech-chips";
 import { TriageButtons } from "./triage-buttons";
 
-function first<T>(v: T | T[] | null | undefined): T | null {
-  return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
-}
-
 export function JobList({ jobs }: { jobs: JobListItem[] }) {
   return (
     <ul className="divide-y divide-border border-y border-border">
       {jobs.map((job) => {
-        const match = first(job.job_matches);
+        const match = firstOf(job.job_matches);
         const chips = chipsFor(match, job.job_technologies);
         const shown = chips.slice(0, 7);
         const facts = [
@@ -33,6 +30,7 @@ export function JobList({ jobs }: { jobs: JobListItem[] }) {
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />
+                <ApplicationBadge application={firstOf(job.applications)} />
                 <span className="text-xs text-muted-foreground">
                   {isOneOf(JOB_SOURCES, job.source) ? SOURCE_LABELS[job.source] : job.source}
                   {posted && ` · ${job.published_at ? "posted" : "added"} ${posted}`}
