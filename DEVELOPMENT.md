@@ -10,8 +10,10 @@ search CRM. Read this before changing anything structural.
   without an explicit click.
 - **Rule-based matching, no paid AI.** Matching is deterministic TypeScript
   (regex + keyword dictionary + configurable thresholds). See "Why no AI" below.
-- **Next.js owns business logic, Supabase owns data, n8n only schedules and
-  connects.** The CRM must work with n8n switched off.
+- **Next.js owns business logic, Supabase owns data, schedulers only
+  trigger.** Collection runs in Next.js behind one endpoint
+  (`POST /api/ingest`); `pg_cron`, the Gmail script or n8n only call it, so
+  any of them can be swapped or switched off.
 - **Real data only.** No mock jobs, no placeholder metrics. Unbuilt modules say
   so plainly (`components/planned-module.tsx`).
 
@@ -24,7 +26,7 @@ search CRM. Read this before changing anything structural.
 | Data | Supabase Postgres + Auth, RLS on every table | Your own Supabase project (the free tier is enough) |
 | Validation | Zod 4 | Every Server Action and the ingestion contract |
 | Tests | Vitest, Playwright | Unit: matching, dedup, inference, list state, application rules. Browser: real Chrome against the live project as two test users |
-| Automation | n8n (self-hosted, Docker) | Milestone 3 |
+| Scheduling | Supabase `pg_cron` + `pg_net`; Google Apps Script for Gmail alerts | Milestone 3. n8n optional later; see "Scheduler" |
 | Package manager | pnpm 10 | |
 
 ## Layout
@@ -38,24 +40,54 @@ app/
     jobs/            discover list + table, /new manual entry, /[id] detail, actions.ts
     applications/    board + table, /[id] detail, actions.ts (all application and status writes)
     settings/        profile, stack, thresholds, pipeline, actions.ts
+  api/ingest/        POST: authenticated batch ingestion for background collection
 proxy.ts             session refresh + optimistic redirect (Next 16 "proxy" = old middleware)
 lib/
   auth.ts            Data Access Layer: getSession / requireUser / requireOnboardedUser
   domain.ts          enums shared with the DB CHECK constraints
   matching/          dictionary.ts, extract.ts, classify.ts (pure) + service.ts (DB)
-  ingestion/         schema.ts (normalized job contract), normalize.ts, infer.ts (pure) + ingest.ts (DB)
+  ingestion/         schema.ts (normalized job contract), normalize.ts, infer.ts, webhook.ts (pure)
+                     + ingest.ts (one job) and run.ts (a batch as a source run) (DB)
   jobs/filters.ts    job list URL state: filters, sort, view, paging (pure, tested)
   jobs/queries.ts    list/detail/overview queries
   applications/      schema.ts (list state, validation, status rules; pure, tested) + queries.ts
   list-params.ts     shared paging, URL building, search sanitising (pure, tested)
   clock.ts           requestTime(): the current time for a server render
-  supabase/          server client, proxy client, generated database.types.ts
+  supabase/          server client, proxy client, admin.ts (secret key; ingestion only), database.types.ts
 components/          shell, jobs, applications, list (paging, sort, view switch), settings, shadcn ui/
 e2e/                 Playwright specs, global-setup.ts (resets the test users' data), env.ts, helpers.ts
 supabase/migrations/ SQL migrations (source of truth for the schema)
 ```
 
 ## Key decisions
+
+### Scheduler: `pg_cron`, not n8n (M3)
+
+Collection has to run around the clock, including when the laptop is shut.
+A local n8n (Docker or `npx n8n`) only runs while the machine is awake, and
+a hosted one costs money and upkeep. Vercel Cron on the Hobby plan runs at
+most once a day, which is too slow: applying in the first day or two after a
+posting goes up matters.
+
+So: Supabase `pg_cron` calls the deployed app through `pg_net` every two
+hours (free, any schedule, already in the stack), and a Google Apps Script
+timer forwards LinkedIn alert emails, since a database can't read a mailbox.
+Both call `POST /api/ingest`; all logic stays in Next.js, so switching to
+n8n or Vercel Cron later changes only who calls the endpoint.
+
+### Ingest endpoint (M3)
+
+`POST /api/ingest` with `Authorization: Bearer $INGEST_WEBHOOK_SECRET` and
+`{ trigger, sourceType, idempotencyKey?, jobs: [...] }` (up to 100 jobs in the
+normalized shape of `lib/ingestion/schema.ts`). Each call is one row in
+`source_runs`; a repeat `idempotencyKey` returns the first run's result
+without reprocessing. Bad jobs are reported per index and don't fail the
+batch, which answers 200 so callers don't retry saved work.
+
+It writes with the Supabase secret key (`lib/supabase/admin.ts`), which
+bypasses RLS, for `JOBFLOW_OWNER_USER_ID` only; every ingestion query is
+scoped by that user id. The secret is compared in constant time. Missing
+configuration answers 503 rather than running half-set-up.
 
 ### Why no AI (and where it could help later)
 
@@ -363,16 +395,19 @@ Remaining / follow-ups (not in M2 scope):
 - Reminder notifications and a Follow-ups page are M4; Overview's
   "Follow-ups due" panel is still a placeholder.
 
-### Milestone 3: Automation
+### Milestone 3: Automation (in progress)
 
-Source adapters (Greenhouse, Lever, Ashby, Remotive, Arbeitnow) behind one
-`SourceAdapter` interface → `ingestJob`; `source_configs` UI; run logging in
-`source_runs`; authenticated ingest webhook for n8n; Gmail LinkedIn-alert
-parsing; n8n workflows exported to `n8n/`.
+Plan, in order:
 
-**Blocker:** Docker is not installed on this machine, so n8n can't run
-locally yet. Options: install Docker Desktop or OrbStack, or use Vercel Cron
-for scheduled collection (no Docker needed) and add n8n later.
+1. Deploy to Vercel from GitHub, with the authenticated ingest endpoint.
+2. Greenhouse and Lever adapters behind one `SourceAdapter` interface,
+   collected every two hours by `pg_cron`.
+3. Google Apps Script forwarding LinkedIn alert emails.
+4. Ashby, Remotive and Arbeitnow adapters; `source_configs` UI.
+
+Step 1 so far: `POST /api/ingest` (auth, validation, idempotent source runs,
+per-job errors), with unit tests for the auth check and request schema and a
+local check of the 401/400/503 answers.
 
 ### Milestone 4: Companies, contacts, outreach, follow-ups
 ### Milestone 5: Analytics, polish, deployment

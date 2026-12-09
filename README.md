@@ -116,7 +116,7 @@ that isn't `@example.test`.
 | --- | --- |
 | 1. Foundation: auth, onboarding, matching, dedup, manual entry | Done |
 | 2. Job CRM: applications pipeline, filters, table views, pagination | Done |
-| 3. Automatic collection from job boards (Greenhouse, Lever, Ashby, Remotive, Arbeitnow) | Planned |
+| 3. Automatic collection from job boards (Greenhouse, Lever, Ashby, Remotive, Arbeitnow) | In progress |
 | 4. Companies, contacts, outreach drafts, follow-up reminders | Planned |
 | 5. Analytics and polish | Planned |
 
