@@ -19,7 +19,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "Overview", icon: LayoutDashboard },
   { href: "/jobs", label: "Discover jobs", icon: Compass },
   { href: "/shortlisted", label: "Shortlisted", icon: Star },
-  { href: "/applications", label: "Applications", icon: Briefcase, milestone: 2 },
+  { href: "/applications", label: "Applications", icon: Briefcase },
   { href: "/companies", label: "Companies", icon: Building2, milestone: 4 },
   { href: "/contacts", label: "Contacts", icon: Users, milestone: 4 },
   { href: "/outreach", label: "Outreach", icon: Mail, milestone: 4 },

@@ -1,12 +1,23 @@
 import type { Metadata } from "next";
-import { PlannedModule } from "@/components/planned-module";
+import { Suspense } from "react";
+import { ApplicationResults } from "@/components/applications/application-results";
+import { ListSkeleton } from "@/components/loading";
+import { PageBody, PageHeader } from "@/components/page";
 
 export const metadata: Metadata = { title: "Applications" };
 
-export default function ApplicationsPage() {
+export default function ApplicationsPage({ searchParams }: PageProps<"/applications">) {
   return (
-    <PlannedModule title="Applications" milestone={2}>
-      A Kanban board and table for every application you create, with status history, dates, résumé version and notes. Applications are only created when you choose to.
-    </PlannedModule>
+    <>
+      <PageHeader
+        title="Applications"
+        description="Jobs you chose to pursue. Drag cards between stages, or switch to the table."
+      />
+      <PageBody>
+        <Suspense fallback={<ListSkeleton />}>
+          <ApplicationResults searchParams={searchParams} />
+        </Suspense>
+      </PageBody>
+    </>
   );
 }

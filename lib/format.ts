@@ -53,9 +53,26 @@ export function relativeDate(iso: string | null | undefined, now = Date.now()): 
   return new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric" });
 }
 
-export function absoluteDate(iso: string | null | undefined): string | null {
+/** Date and time. Pass the profile's time zone: servers run in UTC. */
+export function absoluteDate(iso: string | null | undefined, timeZone?: string | null): string | null {
   if (!iso) return null;
-  return new Date(iso).toLocaleString("en", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+  const opts: Intl.DateTimeFormatOptions = { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" };
+  try {
+    return new Date(iso).toLocaleString("en", { ...opts, timeZone: timeZone ?? undefined });
+  } catch {
+    return new Date(iso).toLocaleString("en", opts); // unknown time zone name
+  }
+}
+
+/** A calendar day stored as midnight UTC (date inputs), shown without shifting. */
+export function formatDay(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  return new Date(iso).toLocaleDateString("en", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
+/** YYYY-MM-DD for a date input, from a stored day. */
+export function dayInputValue(iso: string | null | undefined): string {
+  return iso ? new Date(iso).toISOString().slice(0, 10) : "";
 }
 
 /** Workplace label, unless the location already says it ("Remote, India" + Remote). */

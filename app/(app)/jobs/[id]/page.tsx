@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { ApplicationBadge } from "@/components/applications/application-badge";
+import { CreateApplicationForm } from "@/components/applications/create-application-form";
 import { RelevanceMark } from "@/components/jobs/relevance";
 import { TechChip, chipsFor, type ChipKind } from "@/components/jobs/tech-chips";
 import { TriageButtons } from "@/components/jobs/triage-buttons";
@@ -10,8 +12,9 @@ import { PageBody } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireOnboardedUser } from "@/lib/auth";
 import { SOURCE_LABELS, TRIAGE_LABELS, isOneOf, JOB_SOURCES, TRIAGE_STATUSES } from "@/lib/domain";
-import { absoluteDate, employmentLabel, formatExperience, formatSalary, relativeDate, workplaceLabel } from "@/lib/format";
-import { effectiveRelevance, getJob } from "@/lib/jobs/queries";
+import { listStatuses } from "@/lib/applications/queries";
+import { absoluteDate, employmentLabel, formatDay, formatExperience, formatSalary, relativeDate, workplaceLabel } from "@/lib/format";
+import { effectiveRelevance, firstOf, getJob } from "@/lib/jobs/queries";
 import { JobNotes, RelevanceOverride } from "./job-controls";
 
 export const metadata: Metadata = { title: "Job" };
@@ -30,8 +33,9 @@ const sourceLabel = (s: string) => (isOneOf(JOB_SOURCES, s) ? SOURCE_LABELS[s] :
 async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { supabase, user } = await requireOnboardedUser();
-  const job = await getJob(supabase, user.id, id);
+  const [job, statuses] = await Promise.all([getJob(supabase, user.id, id), listStatuses(supabase, user.id)]);
   if (!job) notFound();
+  const application = firstOf(job.applications);
 
   const match = Array.isArray(job.job_matches) ? job.job_matches[0] : job.job_matches;
   const chips = chipsFor(match, job.job_technologies);
@@ -54,6 +58,11 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
         <Link href="/jobs" className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
           <ArrowLeft className="size-4" /> Discover
         </Link>
+        {sp.application === "deleted" && (
+          <p role="status" className="mb-5 rounded-md bg-muted px-3 py-2 text-sm">
+            Application deleted. The job is still here.
+          </p>
+        )}
         {sp.added === "1" && (
           <p role="status" className="mb-5 rounded-md bg-brand-wash px-3 py-2 text-sm text-brand-ink">
             Saved and matched against your stack.
@@ -148,6 +157,26 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
             </dl>
             {inferred.length > 0 && (
               <p className="text-xs text-muted-foreground">Some details were read from the description: check them against the posting.</p>
+            )}
+          </section>
+
+          <section className="space-y-3" aria-labelledby="application">
+            <h2 id="application" className="text-lg">
+              Application
+            </h2>
+            {application ? (
+              <div className="space-y-2">
+                <ApplicationBadge application={application} />
+                <p className="text-muted-foreground">
+                  Created {relativeDate(application.created_at)}
+                  {application.applied_at && `, applied ${formatDay(application.applied_at)}`}.
+                </p>
+                <Link href={`/applications/${application.id}`} className="underline underline-offset-4">
+                  Open application
+                </Link>
+              </div>
+            ) : (
+              <CreateApplicationForm jobId={job.id} statuses={statuses} />
             )}
           </section>
 

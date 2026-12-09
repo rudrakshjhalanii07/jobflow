@@ -1,0 +1,202 @@
+import type { Metadata } from "next";
+import Link from "next/link";
+import { notFound } from "next/navigation";
+import { Suspense } from "react";
+import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { StatusSelect } from "@/components/applications/status-select";
+import { RelevanceMark } from "@/components/jobs/relevance";
+import { PageBody } from "@/components/page";
+import { Skeleton } from "@/components/ui/skeleton";
+import { requireOnboardedUser } from "@/lib/auth";
+import { requestTime } from "@/lib/clock";
+import { getApplication, listStatuses } from "@/lib/applications/queries";
+import { APPLICATION_DATE_LABELS } from "@/lib/applications/schema";
+import { absoluteDate, dayInputValue, formatDay, relativeDate, workplaceLabel } from "@/lib/format";
+import { effectiveRelevance, firstOf } from "@/lib/jobs/queries";
+import { ApplicationDates, ApplicationDetailsForm, DeleteApplication, type DateRow } from "./application-controls";
+
+export const metadata: Metadata = { title: "Application" };
+
+const FIELD_LABELS: Record<string, string> = {
+  applied_at: "date applied",
+  resume_version: "résumé version",
+  salary_expectation: "salary expectation",
+  cover_letter: "cover letter",
+  notes: "notes",
+};
+
+type HistoryRow = { id: string; action: string; details: unknown; created_at: string };
+
+function describe(entry: HistoryRow, timeZone: string | null): string {
+  const d = (entry.details ?? {}) as Record<string, unknown>;
+  const kind = APPLICATION_DATE_LABELS[d.kind as keyof typeof APPLICATION_DATE_LABELS] ?? "Date";
+  switch (entry.action) {
+    case "application.created":
+      return `Created in ${d.to ?? "the pipeline"}`;
+    case "application.status_changed":
+      return `${d.from ?? "?"} → ${d.to ?? "?"}`;
+    case "application.updated": {
+      const fields = Array.isArray(d.fields) ? d.fields.map((f) => FIELD_LABELS[String(f)] ?? String(f)) : [];
+      return fields.length ? `Updated ${fields.join(", ")}` : "Updated details";
+    }
+    case "application.date_added":
+      return `Added ${kind.toLowerCase()} “${d.title}” for ${absoluteDate(String(d.due_at), timeZone)}`;
+    case "application.date_done":
+      return `${kind} “${d.title}” done`;
+    case "application.date_reopened":
+      return `${kind} “${d.title}” reopened`;
+    case "application.date_removed":
+      return `Removed ${kind.toLowerCase()} “${d.title}”`;
+    default:
+      return entry.action;
+  }
+}
+
+async function ApplicationDetail({ params, searchParams }: PageProps<"/applications/[id]">) {
+  const [{ id }, sp] = await Promise.all([params, searchParams]);
+  const { supabase, user, profile } = await requireOnboardedUser();
+  const [app, statuses] = await Promise.all([getApplication(supabase, user.id, id), listStatuses(supabase, user.id)]);
+  if (!app) notFound();
+
+  const job = firstOf(app.job);
+  const status = firstOf(app.status);
+  const tz = profile.timezone;
+  const now = await requestTime();
+  const link = job?.apply_url ?? job?.source_url;
+  const dates: DateRow[] = app.dates.map((d) => ({
+    id: d.id,
+    kind: d.kind,
+    title: d.title,
+    when: absoluteDate(d.due_at, tz) ?? "",
+    status: d.status,
+    note: d.note,
+    past: Date.parse(d.due_at) <= now,
+  }));
+  const statusChanges = app.history.filter((h) => h.action === "application.created" || h.action === "application.status_changed");
+
+  return (
+    <>
+      <header className="border-b border-border px-5 pt-8 pb-6 lg:px-10 lg:pt-10">
+        <Link href="/applications" className="mb-6 inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
+          <ArrowLeft className="size-4" /> Applications
+        </Link>
+        {sp.created === "1" && (
+          <p role="status" className="mb-5 rounded-md bg-brand-wash px-3 py-2 text-sm text-brand-ink">
+            Application created. Add dates and notes as it moves along.
+          </p>
+        )}
+        <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
+          <div className="min-w-0 space-y-2">
+            {job && <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />}
+            <h1 className="text-3xl leading-tight sm:text-4xl">{job?.title}</h1>
+            <p className="text-base">
+              <span className="font-medium">{job?.company_name}</span>
+              {job?.location && <span className="text-muted-foreground"> · {job.location}</span>}
+              {workplaceLabel(job?.workplace_type ?? null) && <span className="text-muted-foreground"> · {workplaceLabel(job?.workplace_type ?? null)}</span>}
+            </p>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Status
+              <StatusSelect applicationId={app.id} statusId={app.status_id} statuses={statuses} label="Application status" className="h-9 min-w-44" />
+            </label>
+            {job && (
+              <Link href={`/jobs/${job.id}`} className="inline-flex h-9 items-center rounded-md px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+                View job
+              </Link>
+            )}
+            {link && (
+              <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex h-9 items-center gap-1 rounded-md px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground">
+                Posting <ArrowUpRight className="size-3.5" />
+              </a>
+            )}
+          </div>
+        </div>
+      </header>
+
+      <PageBody className="grid gap-12 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <section aria-labelledby="details" className="min-w-0 space-y-4">
+          <h2 id="details" className="text-xl">
+            Details
+          </h2>
+          <ApplicationDetailsForm
+            applicationId={app.id}
+            values={{
+              appliedAt: dayInputValue(app.applied_at),
+              resumeVersion: app.resume_version ?? "",
+              salaryExpectation: app.salary_expectation ?? "",
+              coverLetter: app.cover_letter ?? "",
+              notes: app.notes ?? "",
+            }}
+          />
+        </section>
+
+        <aside className="space-y-10 text-sm">
+          <section aria-labelledby="dates" className="space-y-3">
+            <h2 id="dates" className="text-lg">
+              Interviews and follow-ups
+            </h2>
+            <ApplicationDates applicationId={app.id} dates={dates} />
+          </section>
+
+          <section aria-labelledby="history" className="space-y-3">
+            <h2 id="history" className="text-lg">
+              Status history
+            </h2>
+            <ol className="space-y-2" aria-label="Status history">
+              {statusChanges.map((h) => (
+                <li key={h.id} className="flex justify-between gap-3">
+                  <span>{describe(h, tz)}</span>
+                  <time dateTime={h.created_at} title={absoluteDate(h.created_at, tz) ?? undefined} className="shrink-0 text-muted-foreground">
+                    {relativeDate(h.created_at, now)}
+                  </time>
+                </li>
+              ))}
+            </ol>
+            <p className="text-xs text-muted-foreground">
+              In {status?.label} since {absoluteDate(app.status_changed_at, tz)}
+              {app.applied_at && ` · applied ${formatDay(app.applied_at)}`}
+            </p>
+          </section>
+
+          <section aria-labelledby="activity" className="space-y-3">
+            <h2 id="activity" className="text-lg">
+              Activity
+            </h2>
+            <ol className="space-y-2 text-muted-foreground" aria-label="Activity">
+              {app.history.map((h) => (
+                <li key={h.id} className="flex justify-between gap-3">
+                  <span className="text-foreground">{describe(h, tz)}</span>
+                  <time dateTime={h.created_at} className="shrink-0">
+                    {absoluteDate(h.created_at, tz)}
+                  </time>
+                </li>
+              ))}
+            </ol>
+          </section>
+
+          <DeleteApplication applicationId={app.id} />
+        </aside>
+      </PageBody>
+    </>
+  );
+}
+
+function DetailSkeleton() {
+  return (
+    <div className="space-y-4 px-5 py-10 lg:px-10" role="status" aria-label="Loading">
+      <Skeleton className="h-3 w-24" />
+      <Skeleton className="h-9 w-2/3" />
+      <Skeleton className="h-4 w-1/3" />
+      <Skeleton className="mt-10 h-40 w-full max-w-3xl" />
+    </div>
+  );
+}
+
+export default function ApplicationPage(props: PageProps<"/applications/[id]">) {
+  return (
+    <Suspense fallback={<DetailSkeleton />}>
+      <ApplicationDetail {...props} />
+    </Suspense>
+  );
+}

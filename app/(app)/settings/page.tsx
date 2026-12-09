@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageBody, PageHeader } from "@/components/page";
 import { MatchSettingsForm } from "@/components/settings/match-settings-form";
+import { PipelineEditor } from "@/components/settings/pipeline-editor";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { TechStackEditor } from "@/components/settings/tech-stack-editor";
 import { Skeleton } from "@/components/ui/skeleton";
+import { listStatuses, statusUsage } from "@/lib/applications/queries";
 import { requireOnboardedUser } from "@/lib/auth";
 import { parseMatchSettings } from "@/lib/matching/classify";
 import { RULE_VERSION } from "@/lib/matching/dictionary";
@@ -16,12 +18,13 @@ const SECTIONS = [
   ["profile", "Profile"],
   ["stack", "Tech stack"],
   ["matching", "Matching"],
+  ["pipeline", "Pipeline"],
   ["integrations", "Integrations"],
 ] as const;
 
 async function SettingsContent() {
   const { supabase, user, profile } = await requireOnboardedUser();
-  const stack = await loadStack(supabase, user.id);
+  const [stack, statuses, usage] = await Promise.all([loadStack(supabase, user.id), listStatuses(supabase, user.id), statusUsage(supabase, user.id)]);
 
   return (
     <div className="space-y-16">
@@ -44,6 +47,14 @@ async function SettingsContent() {
           Rule-based and deterministic: no AI service is involved. Rules version {RULE_VERSION}.
         </p>
         <MatchSettingsForm settings={parseMatchSettings(profile.match_settings)} />
+      </section>
+
+      <section id="pipeline" className="scroll-mt-20 space-y-3">
+        <h2 className="text-2xl">Application pipeline</h2>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          The stages on your Applications board. Rename or reorder any of them, add your own, and mark which ones count as closed. Changes save as you make them.
+        </p>
+        <PipelineEditor statuses={statuses.map((s) => ({ ...s, inUse: usage[s.id] ?? 0 }))} />
       </section>
 
       <section id="integrations" className="scroll-mt-20 space-y-3">

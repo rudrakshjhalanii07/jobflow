@@ -57,7 +57,7 @@ async function OverviewContent() {
           <Stat label="Relevant" value={o.relevant} href="/jobs?relevance=relevant" />
           <Stat label="To review" value={o.review} href="/jobs?relevance=review" />
           <Stat label="Shortlisted" value={o.shortlisted} href="/shortlisted" />
-          <Stat label="Applications" value={o.applications} note="Pipeline arrives in M2" />
+          <Stat label="Applications" value={o.applications} href="/applications" note={`${o.openApplications} in progress`} />
         </dl>
 
         <section>
