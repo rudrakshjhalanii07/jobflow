@@ -66,22 +66,54 @@ export type Database = {
           },
         ]
       }
+      application_statuses: {
+        Row: {
+          created_at: string
+          id: string
+          is_closed: boolean
+          label: string
+          position: number
+          system_key: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          is_closed?: boolean
+          label: string
+          position?: number
+          system_key?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          is_closed?: boolean
+          label?: string
+          position?: number
+          system_key?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       applications: {
         Row: {
           applied_at: string | null
           company_id: string | null
           cover_letter: string | null
           created_at: string
-          custom_status: string | null
           id: string
-          interview_at: string | null
           job_id: string
           next_follow_up_at: string | null
+          next_interview_at: string | null
           notes: string | null
           resume_version: string | null
           salary_expectation: string | null
-          status: string
           status_changed_at: string
+          status_id: string
           updated_at: string
           user_id: string
         }
@@ -90,16 +122,15 @@ export type Database = {
           company_id?: string | null
           cover_letter?: string | null
           created_at?: string
-          custom_status?: string | null
           id?: string
-          interview_at?: string | null
           job_id: string
           next_follow_up_at?: string | null
+          next_interview_at?: string | null
           notes?: string | null
           resume_version?: string | null
           salary_expectation?: string | null
-          status?: string
           status_changed_at?: string
+          status_id: string
           updated_at?: string
           user_id: string
         }
@@ -108,16 +139,15 @@ export type Database = {
           company_id?: string | null
           cover_letter?: string | null
           created_at?: string
-          custom_status?: string | null
           id?: string
-          interview_at?: string | null
           job_id?: string
           next_follow_up_at?: string | null
+          next_interview_at?: string | null
           notes?: string | null
           resume_version?: string | null
           salary_expectation?: string | null
-          status?: string
           status_changed_at?: string
+          status_id?: string
           updated_at?: string
           user_id?: string
         }
@@ -135,6 +165,20 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "jobs"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "applications_job_owner_fk"
+            columns: ["job_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "applications_status_fk"
+            columns: ["status_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "application_statuses"
+            referencedColumns: ["id", "user_id"]
           },
         ]
       }
@@ -300,6 +344,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "follow_up_reminders_application_owner_fk"
+            columns: ["application_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
             foreignKeyName: "follow_up_reminders_outreach_id_fkey"
             columns: ["outreach_id"]
             isOneToOne: false
@@ -457,6 +508,7 @@ export type Database = {
           created_at: string
           description: string | null
           description_html: string | null
+          effective_relevance: string | null
           employment_type: string | null
           experience_max: number | null
           experience_min: number | null
@@ -472,6 +524,7 @@ export type Database = {
           raw: Json | null
           relevance: string | null
           relevance_override: string | null
+          relevance_rank: number | null
           salary_currency: string | null
           salary_max: number | null
           salary_min: number | null
@@ -494,6 +547,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           description_html?: string | null
+          effective_relevance?: never
           employment_type?: string | null
           experience_max?: number | null
           experience_min?: number | null
@@ -509,6 +563,7 @@ export type Database = {
           raw?: Json | null
           relevance?: string | null
           relevance_override?: string | null
+          relevance_rank?: never
           salary_currency?: string | null
           salary_max?: number | null
           salary_min?: number | null
@@ -531,6 +586,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           description_html?: string | null
+          effective_relevance?: never
           employment_type?: string | null
           experience_max?: number | null
           experience_min?: number | null
@@ -546,6 +602,7 @@ export type Database = {
           raw?: Json | null
           relevance?: string | null
           relevance_override?: string | null
+          relevance_rank?: never
           salary_currency?: string | null
           salary_max?: number | null
           salary_min?: number | null
@@ -868,7 +925,7 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      seed_application_statuses: { Args: { uid: string }; Returns: undefined }
     }
     Enums: {
       [_ in never]: never
