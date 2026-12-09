@@ -71,7 +71,7 @@ export function ProfileForm({
         <legend className="mb-4 font-heading text-xl">About you</legend>
         {field("full_name", "Name", { autoComplete: "name" })}
         {field("headline", "Headline", { placeholder: "Full-stack developer, React and Python" })}
-        {field("location", "Based in", { placeholder: "Jaipur, India" })}
+        {field("location", "Based in", { placeholder: "City, country" })}
         {field("years_experience", "Years of experience", { type: "number", min: 0, max: 60, step: 0.5, inputMode: "decimal" })}
         <div className="space-y-1.5 sm:col-span-2">
           <Label htmlFor="summary">Summary</Label>

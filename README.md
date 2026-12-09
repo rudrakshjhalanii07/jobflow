@@ -1,36 +1,132 @@
 # JobFlow
 
-A private, single-user job search CRM. It collects job postings, sorts them
-against your tech stack with deterministic rules (no paid AI), removes
-duplicates, and keeps applications, contacts and outreach in one place.
-Applying and sending messages always stay manual.
+A self-hosted job search CRM for one person. Add the postings you find, and
+JobFlow sorts them against your tech stack, catches duplicates, and tracks
+every application from first look to offer.
 
-## Setup
+It never acts for you. Nothing applies to a job, sends an email or messages
+anyone without your explicit click.
+
+![Applications board](docs/screenshots/applications-board.png)
+
+## What it does
+
+- **Matches jobs to your stack, without AI.** Rule-based and explainable:
+  about 75 technologies with aliases and guards (React vs React Native, Java
+  vs JavaScript, Go only when it means the language), "nice to have"
+  detection and thresholds you can tune. Each job shows why it got its
+  category, and you can override it.
+- **Catches duplicates.** The same posting from two sources, or pasted
+  twice, is recognised by source id, by cleaned-up URL (tracking parameters
+  and LinkedIn link variants removed) or by company, title and location.
+- **Filters and sorts.** Relevance, status, workplace, employment type, your
+  experience, minimum pay, technologies (all of), date posted, company and
+  source, in a list or a sortable table, with server-side paging.
+- **Tracks applications.** A Kanban board and a table over the same data.
+  Statuses are yours to rename, reorder or extend. Each application keeps
+  its applied date, résumé version, salary expectation, cover letter, notes,
+  interview and follow-up dates, and a status history the database writes
+  itself.
+
+![Jobs table](docs/screenshots/jobs-table.png)
+
+## You run your own copy
+
+There is no hosted service. Each person deploys their own JobFlow and owns
+their data and their bill. For personal use the free tiers are usually
+enough:
+
+- **Supabase** (database and sign-in): free tier.
+- **Vercel** (hosting, optional): Hobby plan. Or run it on your own machine.
+
+JobFlow is single-user by design. Sign-up is limited to the emails you list,
+and every table is protected by row-level security, so one deployment can
+never read another person's data.
+
+## Set up
+
+You need Node.js 22+, pnpm 10 and the [Supabase CLI](https://supabase.com/docs/guides/local-development/cli/getting-started).
+
+1. **Create a Supabase project** at [supabase.com](https://supabase.com).
+2. **Install and configure:**
+
+   ```bash
+   pnpm install
+   cp .env.example .env.local
+   ```
+
+   In `.env.local`, set `NEXT_PUBLIC_SUPABASE_URL` and
+   `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (Project Settings → API), and put
+   your own email in `JOBFLOW_ALLOWED_EMAILS`.
+3. **Create the database:**
+
+   ```bash
+   supabase login
+   supabase link --project-ref <your-project-ref>
+   supabase db push
+   ```
+
+   `link` asks for the database password you chose when creating the project.
+4. **Run it:**
+
+   ```bash
+   pnpm dev
+   ```
+
+   Open http://localhost:3000, create your account, confirm the email, then
+   complete onboarding (your profile and your stack).
+5. **Lock it down in the Supabase dashboard:**
+   - Authentication → URL Configuration: the Site URL is
+     `http://localhost:3000`, or your production URL plus
+     `<url>/auth/callback` once deployed.
+   - Authentication → Sign In / Providers: once your account exists, turn
+     off "Allow new users to sign up".
+
+To deploy, import the repository into Vercel, add the same three environment
+variables, and add your Vercel URL to Supabase's URL configuration.
+
+## Tests
 
 ```bash
-pnpm install
-cp .env.example .env.local    # Supabase URL + publishable key, and your email in JOBFLOW_ALLOWED_EMAILS
-pnpm dev
+pnpm test        # unit tests: matching, dedup, inference, list state, application rules
+pnpm typecheck
+pnpm lint
+pnpm build
 ```
 
-Open http://localhost:3000, create your account (confirm the email), then
-complete onboarding.
+The browser tests (`pnpm build && pnpm test:e2e`) drive Google Chrome
+against your Supabase project as two dedicated test users. Create them in
+the dashboard (Authentication → Add user, auto-confirm) with `@example.test`
+addresses, and add their credentials to `.env.local`:
 
-Supabase dashboard settings to check once:
+```
+E2E_A_EMAIL=e2e-a@example.test
+E2E_A_PASSWORD=...
+E2E_B_EMAIL=e2e-b@example.test
+E2E_B_PASSWORD=...
+```
 
-- **Authentication → URL Configuration:** Site URL is `http://localhost:3000`
-  for local use. Add your production URL and `<url>/auth/callback` when you deploy.
-- **Authentication → Sign In / Providers:** after your account exists, turn off
-  "Allow new users to sign up".
+Before each run, the tests delete those two users' own jobs and custom
+statuses, signed in as each of them. They refuse to run with any account
+that isn't `@example.test`.
 
-## Scripts
+## Status
 
-| Command | What it does |
+| Milestone | |
 | --- | --- |
-| `pnpm dev` | Dev server |
-| `pnpm test` | Unit tests (matching, dedup, inference) |
-| `pnpm typecheck` | Route types + `tsc` |
-| `pnpm lint` | ESLint |
-| `pnpm build` | Production build |
+| 1. Foundation: auth, onboarding, matching, dedup, manual entry | Done |
+| 2. Job CRM: applications pipeline, filters, table views, pagination | Done |
+| 3. Automatic collection from job boards (Greenhouse, Lever, Ashby, Remotive, Arbeitnow) | Planned |
+| 4. Companies, contacts, outreach drafts, follow-up reminders | Planned |
+| 5. Analytics and polish | Planned |
 
-See [DEVELOPMENT.md](DEVELOPMENT.md) for architecture, decisions and progress.
+Architecture, decisions and known limits are in [DEVELOPMENT.md](DEVELOPMENT.md).
+
+## Stack
+
+Next.js 16 (App Router), React 19, TypeScript, Tailwind 4, shadcn/ui,
+Supabase (Postgres, Auth, RLS), Zod, Vitest, Playwright.
+
+## Licence
+
+[MIT](LICENSE)

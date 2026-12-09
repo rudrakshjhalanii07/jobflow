@@ -21,7 +21,7 @@ search CRM. Read this before changing anything structural.
 | --- | --- | --- |
 | App | Next.js 16.4 (App Router), React 19, TypeScript strict | Cache Components + Partial Prefetching on (scaffold default; mandatory in the next major) |
 | UI | Tailwind 4, shadcn/ui (Base UI flavour), Lucide | Base UI uses `render={<Link/>}` instead of `asChild` |
-| Data | Supabase Postgres + Auth, RLS on every table | Project `jobflow` (`hfnluhqgsxiusjpmliku`, ap-south-1) |
+| Data | Supabase Postgres + Auth, RLS on every table | Your own Supabase project (the free tier is enough) |
 | Validation | Zod 4 | Every Server Action and the ingestion contract |
 | Tests | Vitest, Playwright | Unit: matching, dedup, inference, list state, application rules. Browser: real Chrome against the live project as two test users |
 | Automation | n8n (self-hosted, Docker) | Milestone 3 |
@@ -264,9 +264,9 @@ Schema changes in `20261209140000_applications_pipeline.sql` (M2):
   cross-user isolation, cascades, triggers). Applied with `supabase db push`.
 
 To change the schema, add a new migration file and apply it (Supabase CLI:
-`supabase link --project-ref hfnluhqgsxiusjpmliku && supabase db push`), then
+`supabase link --project-ref <your-project-ref> && supabase db push`), then
 regenerate types into `lib/supabase/database.types.ts`
-(`supabase gen types typescript --project-id hfnluhqgsxiusjpmliku > lib/supabase/database.types.ts`).
+(`supabase gen types typescript --project-id <your-project-ref> > lib/supabase/database.types.ts`).
 
 ## Commands
 
