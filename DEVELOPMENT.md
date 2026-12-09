@@ -23,7 +23,7 @@ search CRM. Read this before changing anything structural.
 | UI | Tailwind 4, shadcn/ui (Base UI flavour), Lucide | Base UI uses `render={<Link/>}` instead of `asChild` |
 | Data | Supabase Postgres + Auth, RLS on every table | Project `jobflow` (`hfnluhqgsxiusjpmliku`, ap-south-1) |
 | Validation | Zod 4 | Every Server Action and the ingestion contract |
-| Tests | Vitest | Matching, normalisation, dedup, inference |
+| Tests | Vitest, Playwright | Unit: matching, dedup, inference, list state, application rules. Browser: real Chrome against the live project as two test users |
 | Automation | n8n (self-hosted, Docker) | Milestone 3 |
 | Package manager | pnpm 10 | |
 
@@ -35,17 +35,23 @@ app/
   auth/              /auth/callback (email confirm, PKCE), /auth/signout
   onboarding/        two-step profile + stack setup
   (app)/             signed-in shell (sidebar) and every module page
-    jobs/            discover list, /new manual entry, /[id] detail, actions.ts
-    settings/        profile, stack, thresholds, actions.ts
+    jobs/            discover list + table, /new manual entry, /[id] detail, actions.ts
+    applications/    board + table, /[id] detail, actions.ts (all application and status writes)
+    settings/        profile, stack, thresholds, pipeline, actions.ts
 proxy.ts             session refresh + optimistic redirect (Next 16 "proxy" = old middleware)
 lib/
   auth.ts            Data Access Layer: getSession / requireUser / requireOnboardedUser
   domain.ts          enums shared with the DB CHECK constraints
   matching/          dictionary.ts, extract.ts, classify.ts (pure) + service.ts (DB)
   ingestion/         schema.ts (normalized job contract), normalize.ts, infer.ts (pure) + ingest.ts (DB)
+  jobs/filters.ts    job list URL state: filters, sort, view, paging (pure, tested)
   jobs/queries.ts    list/detail/overview queries
+  applications/      schema.ts (list state, validation, status rules; pure, tested) + queries.ts
+  list-params.ts     shared paging, URL building, search sanitising (pure, tested)
+  clock.ts           requestTime(): the current time for a server render
   supabase/          server client, proxy client, generated database.types.ts
-components/          shell, jobs, settings, shadcn ui/
+components/          shell, jobs, applications, list (paging, sort, view switch), settings, shadcn ui/
+e2e/                 Playwright specs, global-setup.ts (resets the test users' data), env.ts, helpers.ts
 supabase/migrations/ SQL migrations (source of truth for the schema)
 ```
 
@@ -115,6 +121,58 @@ can carry several origins. If it arrives with a description it lacked, it is
 filled in and re-matched. Unique-violation races fall back to "duplicate".
 Ingestion is safe to rerun.
 
+### Applications pipeline (M2)
+
+- **Created only on purpose.** The single path is `createApplication`, a form
+  submit on a job's page. Collecting, matching or shortlisting never creates
+  one; a browser test checks this. One application per job (unique `job_id`).
+- **Statuses are data.** `application_statuses` holds each user's pipeline:
+  eight defaults (Preparing, Applied, Outreach sent, Interview, Offer,
+  Rejected, Withdrawn, Archived; `system_key` set) seeded by
+  `handle_new_user()`, plus any custom ones. Defaults can be renamed, reordered
+  and marked closed, never deleted (RLS). A status in use cannot be deleted
+  (FK). `is_closed` splits "in progress" from "closed" on the board and in
+  Overview. Positions are renumbered 10, 20, 30… on every reorder or insert.
+- **History is enforced by the database.** Triggers on `applications` write
+  `application.created` and every `application.status_changed` to
+  `activity_log`, with the from/to labels copied in, so history survives
+  renames and no code path can skip it. Detail edits (`application.updated`,
+  with the changed field names) and date changes are logged by the actions.
+- **Applied date is a calendar day**, stored as midnight UTC like a date
+  input. Moving to Applied with no date fills in today in the profile's time
+  zone; saves compare applied dates by day so an unchanged form never rewrites
+  or logs it.
+- **Interview and follow-up dates** are rows in `follow_up_reminders`
+  (`interview`, `application_follow_up`), so M4 reminders build on the same
+  data. A trigger keeps `applications.next_interview_at` / `next_follow_up_at`
+  (earliest pending) current for sorting and the board.
+- **Two foreign keys from applications to jobs** (`job_id` and the ownership
+  key `(job_id, user_id)`). PostgREST cannot guess between them, so every embed
+  names one: `jobs!applications_job_id_fkey(...)`. Same for reminders:
+  `follow_up_reminders!follow_up_reminders_application_id_fkey`.
+
+### Lists: filters, sorting, views, pagination (M2)
+
+- All list state lives in the URL and is parsed by one pure function per list
+  (`parseJobListState`, `parseApplicationListState`). The list and table views
+  of jobs, and the board and table of applications, call the same query with
+  the same state, so they always show the same rows. Changing any filter or
+  the sort resets to page 1; switching view keeps the page.
+- Server-side pagination: `range()` + exact count, page sizes 10/25/50/100,
+  `id` as the final sort key so rows never repeat between pages. A page past
+  the end (PostgREST `PGRST103`) re-counts and offers the last page instead of
+  an empty list.
+- Job filters: search, relevance (uses the generated `effective_relevance`,
+  override wins), triage status, workplace, employment type, experience (your
+  years must fall in the job's range; open ends count), minimum pay (top of the
+  posted range must reach it; jobs without pay are excluded; optional currency;
+  the period is not converted), technologies (up to five, job must mention all;
+  one aliased inner join per technology), date posted (published date, else
+  date added), company (from the company directory) and source.
+- The board shows the current page only, grouped by status; a note says so
+  when there is more than one page. Drag and drop uses native HTML5 events;
+  each card also has a "Move to" select for keyboard and touch.
+
 ### Auth and security
 
 - Supabase Auth, email + password. Sign-up is allowed only for
@@ -139,6 +197,22 @@ session-dependent part renders inside a `<Suspense>` boundary. The sidebar's
 on dynamic routes like `/jobs/[id]`. Server Actions call `refresh()` after
 mutations; nothing uses `use cache` yet.
 
+`createClient()` calls `await connection()` first. With Partial Prefetching,
+cookie-backed content is resolved into the prefetched App Shell, and the
+Supabase auth client compares token expiry with `Date.now()`, which Next
+reports as "unstable value `Date.now()` while prerendering" on every route.
+Session-dependent UI is per-request anyway, so it now renders at request time
+and the warning is gone. Server components get the time from `requestTime()`
+(`lib/clock.ts`) rather than calling `Date.now()` during render.
+
+Next keeps recently visited routes mounted but hidden (React Activity). Browser
+tests therefore use role queries (which skip hidden elements) or narrow
+`getByLabel`/`getByText` with `.filter({ visible: true })`.
+
+`notFound()` inside a Suspense boundary runs after the shell has streamed, so
+the response status stays 200; the not-found UI renders and no data leaks
+(covered by the isolation test).
+
 ### Fonts
 
 Geist, Geist Mono and Newsreader are self-hosted (`app/fonts`, Latin, variable)
@@ -158,10 +232,36 @@ recorded in the remote `supabase_migrations.schema_migrations` table.
 | job_sightings | Every time a job is seen, from any source |
 | job_technologies | Technologies detected in a job (mentions, in title, optional) |
 | job_matches | Match outcome (replaces AI "job_scores") |
-| applications | Created only by explicit action; one per job |
-| contacts, outreach, follow_up_reminders | Milestone 4 |
+| application_statuses | Per-user pipeline stages: 8 defaults (`system_key`) + custom; label, position, `is_closed` (M2) |
+| applications | Created only by explicit action; one per job; `status_id` → own status; derived `next_interview_at` / `next_follow_up_at` |
+| follow_up_reminders | Application interview and follow-up dates (M2); general reminders in M4 |
+| contacts, outreach | Milestone 4 |
 | activity_log | Append-only history |
 | source_configs, source_runs | Milestone 3 collection config and run logs (with idempotency keys) |
+
+Schema changes in `20261209140000_applications_pipeline.sql` (M2):
+
+- New `application_statuses` (+ RLS: owner select/insert/update; insert only
+  without `system_key`; delete only custom ones), `seed_application_statuses()`
+  (security definer, not callable through the API), `handle_new_user()` now
+  seeds statuses; existing users were backfilled.
+- `applications.status` (CHECK list) and `custom_status` replaced by
+  `status_id`. Backfill: discovered/shortlisted → Preparing, other values →
+  the default of the same key, non-empty `custom_status` → a custom status that
+  wins. `interview_at` renamed to `next_interview_at` (now derived).
+- Triggers: `applications_status_stamp`, `applications_log_insert`,
+  `applications_log_status`, `follow_up_reminders_sync_application`,
+  `application_statuses_guard` (system_key immutable).
+- Ownership: composite FKs `applications (job_id, user_id) → jobs`,
+  `applications (status_id, user_id) → application_statuses` (NO ACTION, not
+  RESTRICT, so deleting a user still cascades), `follow_up_reminders
+  (application_id, user_id) → applications`. Length checks on text fields.
+- `jobs.effective_relevance` and `jobs.relevance_rank` (generated, stored);
+  new indexes for status, dates, employment type and company.
+- Verified before applying: replayed on a disposable Postgres (PGlite) whose
+  schema fingerprint matched the live project, with populated data covering
+  every old status value; 57 checks (mapping, atomicity on failure, RLS and
+  cross-user isolation, cascades, triggers). Applied with `supabase db push`.
 
 To change the schema, add a new migration file and apply it (Supabase CLI:
 `supabase link --project-ref hfnluhqgsxiusjpmliku && supabase db push`), then
@@ -177,7 +277,29 @@ pnpm dev                     # http://localhost:3000
 pnpm test                    # unit tests (matching, dedup, inference)
 pnpm typecheck && pnpm lint
 pnpm build && pnpm start
+pnpm build && pnpm test:e2e  # browser tests (see below)
 ```
+
+### Browser tests
+
+`pnpm test:e2e` builds nothing itself: run `pnpm build` first. It starts
+`pnpm start` on port 3100 and drives installed Google Chrome
+(`E2E_BROWSER_CHANNEL` to change). It talks to the real Supabase project as two
+dedicated test users whose credentials live only in `.env.local`:
+
+```
+E2E_A_EMAIL=e2e-a@example.test
+E2E_A_PASSWORD=...
+E2E_B_EMAIL=e2e-b@example.test
+E2E_B_PASSWORD=...
+```
+
+`e2e/global-setup.ts` signs in as each test user and deletes that user's own
+jobs, companies and custom statuses, and resets default status names (RLS
+applies, and `env.ts` refuses any non-`@example.test` account), so runs are
+repeatable and can't touch a real account. In a sandboxed shell, Node needs
+`NODE_USE_ENV_PROXY=1` to reach Supabase and Chrome may need to run outside
+the sandbox.
 
 ## Progress
 
@@ -201,12 +323,45 @@ filters, triage, override, notes, rematch on stack change, mobile 390px, sign
 out, no console errors); RLS probed through the REST API with a second user
 (cannot read, update or insert another user's rows).
 
-### Milestone 2: Job CRM (next)
+### Milestone 2: Job CRM and applications pipeline ✅ (2026-12-09)
 
-Applications pipeline (Kanban + table, status history, dates, résumé version,
-cover letter, salary expectation, interview and follow-up dates), "create
-application" from a job, table view for jobs, remaining filters (experience,
-employment type, salary, technology, date posted, company), pagination.
+- Intentional application creation from a job page (never automatic).
+- Application lifecycle with 8 default statuses and custom statuses (add,
+  rename, reorder, mark closed, delete when unused) in Settings → Pipeline;
+  stored in the database, so they persist across sessions.
+- Kanban board (drag and drop + "Move to" select) and table, backed by one
+  query with shared filters (search, stage, status, follow-up due), sorting
+  and pagination.
+- Application detail: date applied, résumé version, cover letter, salary
+  expectation, notes, interview and follow-up dates (add, mark done, remove),
+  status history and activity, delete (keeps the job).
+- Every status change is logged in `activity_log` by a database trigger.
+- Jobs: table view beside the list (sortable headers), the six remaining
+  filters (experience, employment type, salary, technologies, date posted,
+  company), sorting, and server-side pagination for jobs and applications.
+- Overview counts applications (and how many are in progress); the
+  Applications nav item is live; jobs show their application status.
+- Fixed on the way: the `Date.now()` prerender warning on every route (see
+  Cache Components); filter selects get explicit accessible names.
+
+Verified: 81 unit tests; typecheck, lint and production build clean; 11
+Playwright tests in Chrome against the live project (lifecycle, board drag
+and drop, board/table consistency, custom statuses across sign-out/in, every
+job filter, table sorting, pagination including past-the-end, application
+deletion, cross-user isolation in the UI and through the API, and the M1
+regression flow: onboarding, manual entry, matching, dedup, triage, override,
+notes), passing twice in a row with no console errors or server warnings;
+screens checked at 1440px and 390px.
+
+Remaining / follow-ups (not in M2 scope):
+
+- Salary filter compares posted amounts as-is: no currency or period
+  conversion (hourly vs yearly).
+- The matcher does not understand negation ("No React" counts as React).
+- The board pages like the table; a per-column "load more" may suit large
+  pipelines better.
+- Reminder notifications and a Follow-ups page are M4; Overview's
+  "Follow-ups due" panel is still a placeholder.
 
 ### Milestone 3: Automation
 
@@ -226,7 +381,10 @@ for scheduled collection (no Docker needed) and add n8n later.
 
 - "Today" and "this week" counts use the server clock (UTC on Vercel), not
   your timezone. The date line on Overview does use your timezone.
-- The Discover list shows the newest 100 matches; pagination comes in M2.
+- Pages for a missing or someone else's record show "not found" with HTTP
+  200 (streamed after the shell; no data is rendered).
+- Supabase security advisor: "leaked password protection" is off (an Auth
+  setting in the dashboard). Everything else is clean.
 - LinkedIn: only links and titles from alert emails or pasted URLs. JobFlow
   will not fetch LinkedIn pages (their terms and robots.txt forbid it); paste
   the description yourself.
