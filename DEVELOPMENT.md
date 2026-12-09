@@ -11,9 +11,10 @@ search CRM. Read this before changing anything structural.
 - **Rule-based matching, no paid AI.** Matching is deterministic TypeScript
   (regex + keyword dictionary + configurable thresholds). See "Why no AI" below.
 - **Next.js owns business logic, Supabase owns data, schedulers only
-  trigger.** Collection runs in Next.js behind one endpoint
-  (`POST /api/ingest`); `pg_cron`, the Gmail script or n8n only call it, so
-  any of them can be swapped or switched off.
+  trigger.** Collection runs in Next.js behind two authenticated endpoints:
+  `POST /api/collect` (fetch the configured job boards) and
+  `POST /api/ingest` (accept jobs someone else fetched). `pg_cron`, the Gmail
+  script or n8n only call them, so any of them can be swapped or switched off.
 - **Real data only.** No mock jobs, no placeholder metrics. Unbuilt modules say
   so plainly (`components/planned-module.tsx`).
 
@@ -40,7 +41,8 @@ app/
     jobs/            discover list + table, /new manual entry, /[id] detail, actions.ts
     applications/    board + table, /[id] detail, actions.ts (all application and status writes)
     settings/        profile, stack, thresholds, pipeline, actions.ts
-  api/ingest/        POST: authenticated batch ingestion for background collection
+  api/ingest/        POST: authenticated batch ingestion (jobs fetched elsewhere)
+  api/collect/       POST: authenticated; fetch every enabled source_config and ingest (pg_cron calls it)
 proxy.ts             session refresh + optimistic redirect (Next 16 "proxy" = old middleware)
 lib/
   auth.ts            Data Access Layer: getSession / requireUser / requireOnboardedUser
@@ -48,6 +50,8 @@ lib/
   matching/          dictionary.ts, extract.ts, classify.ts (pure) + service.ts (DB)
   ingestion/         schema.ts (normalized job contract), normalize.ts, infer.ts, webhook.ts (pure)
                      + ingest.ts (one job) and run.ts (a batch as a source run) (DB)
+  collectors/        SourceAdapter interface (types.ts), greenhouse.ts, lever.ts, http.ts (pure, fetch injected)
+                     + collect.ts (runs every enabled source_config as a source run) (DB)
   jobs/filters.ts    job list URL state: filters, sort, view, paging (pure, tested)
   jobs/queries.ts    list/detail/overview queries
   applications/      schema.ts (list state, validation, status rules; pure, tested) + queries.ts
@@ -69,11 +73,48 @@ a hosted one costs money and upkeep. Vercel Cron on the Hobby plan runs at
 most once a day, which is too slow: applying in the first day or two after a
 posting goes up matters.
 
-So: Supabase `pg_cron` calls the deployed app through `pg_net` every two
-hours (free, any schedule, already in the stack), and a Google Apps Script
-timer forwards LinkedIn alert emails, since a database can't read a mailbox.
-Both call `POST /api/ingest`; all logic stays in Next.js, so switching to
-n8n or Vercel Cron later changes only who calls the endpoint.
+So: Supabase `pg_cron` calls the deployed app's `POST /api/collect` through
+`pg_net` every two hours (free, any schedule, already in the stack), and a
+Google Apps Script timer forwards LinkedIn alert emails to `POST /api/ingest`,
+since a database can't read a mailbox. All logic stays in Next.js, so
+switching to n8n or Vercel Cron later changes only who calls the endpoints.
+
+The cron job (`jobflow-collect`, at :17 past every second hour) runs
+`private.request_collection()`, which reads the app URL and the bearer
+secret from Supabase Vault (`jobflow_collect_url`, `jobflow_ingest_secret`),
+so the migration holds nothing deployment-specific. Without both secrets the
+job fails with a message saying so (`cron.job_run_details`) and sends nothing.
+
+### Collectors (M3)
+
+- **One interface.** A `SourceAdapter` (`lib/collectors/types.ts`) validates
+  its `source_configs.config` and fetches and maps one board to normalized
+  jobs. It never touches the database and takes `fetch` as a parameter, so
+  it is tested with a fake. Adding a source is one file plus a line in
+  `lib/collectors/index.ts`.
+- **Greenhouse**: `boards-api.greenhouse.io/v1/boards/{board}/jobs?content=true`,
+  config `{ "board": "vercel", "companyName"?: "..." }`. Content arrives
+  HTML-escaped once and is unescaped before `htmlToText`. No employment type
+  or pay in the API; those are inferred from the text when possible.
+- **Lever**: `api.lever.co/v0/postings/{site}?mode=json` (or `api.eu.lever.co`
+  with `"region": "eu"`), config `{ "site": "palantir", "companyName": "Palantir" }`;
+  Lever doesn't return the company name, so it is required. Description,
+  titled lists ("Nice to have", …) and the closing text are joined into one
+  document. Workplace, commitment and pay map directly; pay with a bi-weekly
+  or weekly interval is left off rather than converted.
+- **Runs.** `POST /api/collect` answers 202 at once and collects in `after()`
+  (`maxDuration` 300 s; no new work after 240 s). Each enabled config with a
+  collector is one `source_runs` row (`trigger` schedule or manual), least
+  recently run first; one failing board never stops the others, and its
+  error (e.g. "board not found") is stored on the run and in
+  `source_configs.last_status`. `{"wait": true}` returns the results instead,
+  `{"sourceConfigId": "..."}` runs one source.
+- **Cheap reruns.** Postings already stored from the same source (by
+  `external_id`) are only marked seen (`last_seen_at`, in bulk); only new ones
+  go through `ingestJob` (four at a time). A rerun of a 300-posting board is
+  a few seconds. New postings left over at the time limit are picked up next run.
+- **Raw payload** is kept without the description fields (stored separately).
+  `description_html` from boards is stored, never rendered as HTML.
 
 ### Ingest endpoint (M3)
 
@@ -411,9 +452,30 @@ same browser) → `/auth/callback` → `/reset-password`. A recovery email sent
 from the Supabase dashboard can't work with PKCE, because the app never
 created its code verifier; request resets from the app instead.
 
-Step 1 so far: `POST /api/ingest` (auth, validation, idempotent source runs,
-per-job errors), with unit tests for the auth check and request schema and a
-local check of the 401/400/503 answers.
+Step 1 ✅: `POST /api/ingest` (auth, validation, idempotent source runs,
+per-job errors), deployed to Vercel from GitHub.
+
+Step 2 ✅ (2026-12-09): Greenhouse and Lever collectors behind `SourceAdapter`,
+`POST /api/collect`, and the `pg_cron` schedule
+(`20261209190000_scheduled_collection.sql`). Verified: 15 unit tests on the
+adapters (mapping, config errors, 404/HTTP/JSON/timeout errors); 637 real
+postings (Greenhouse: Vercel; Lever: Palantir, Zoox) mapped and validated
+with no rejects or leftover markup; a live run against the Supabase project
+as an `@example.test` user (91 new jobs from two boards in one run, a
+missing board failing on its own run, an unsupported source skipped; a rerun
+inserted nothing and took 4 s; the 202 path collected in the background).
+
+Until step 4 adds a Sources page, add boards in the SQL editor:
+
+```sql
+insert into public.source_configs (user_id, source_type, name, config) values
+  ((select id from auth.users where email = 'you@example.com'), 'greenhouse', 'Vercel', '{"board": "vercel"}'),
+  ((select id from auth.users where email = 'you@example.com'), 'lever', 'Palantir', '{"site": "palantir", "companyName": "Palantir"}');
+```
+
+Follow-ups: postings that disappear from a board are not marked closed yet;
+no per-board title filter (every posting is stored and matched, non-tech
+roles land in Irrelevant).
 
 ### Milestone 4: Companies, contacts, outreach, follow-ups
 ### Milestone 5: Analytics, polish, deployment

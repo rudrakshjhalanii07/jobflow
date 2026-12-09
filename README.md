@@ -87,6 +87,33 @@ You need Node.js 22+, pnpm 10 and the [Supabase CLI](https://supabase.com/docs/g
 To deploy, import the repository into Vercel, add the same three environment
 variables, and add your Vercel URL to Supabase's URL configuration.
 
+### Automatic collection (optional)
+
+JobFlow can check Greenhouse and Lever job boards every two hours, even
+while your laptop is off: Supabase's `pg_cron` calls your deployment's
+`/api/collect`, which fetches each board and adds what's new.
+
+1. On Vercel, set `SUPABASE_SECRET_KEY`, `JOBFLOW_OWNER_USER_ID` (your auth
+   user id) and `INGEST_WEBHOOK_SECRET` (`openssl rand -hex 32`); see
+   `.env.example`.
+2. In the Supabase SQL editor, tell the schedule where to call:
+
+   ```sql
+   select vault.create_secret('https://<your-app>.vercel.app/api/collect', 'jobflow_collect_url');
+   select vault.create_secret('<your INGEST_WEBHOOK_SECRET>', 'jobflow_ingest_secret');
+   ```
+3. Add the boards you want (the name is the part after
+   `job-boards.greenhouse.io/` or `jobs.lever.co/`):
+
+   ```sql
+   insert into public.source_configs (user_id, source_type, name, config) values
+     ((select id from auth.users where email = 'you@example.com'), 'greenhouse', 'Vercel', '{"board": "vercel"}'),
+     ((select id from auth.users where email = 'you@example.com'), 'lever', 'Palantir', '{"site": "palantir", "companyName": "Palantir"}');
+   ```
+
+Each run is logged in `source_runs`. To run it now:
+`curl -X POST https://<your-app>/api/collect -H "Authorization: Bearer $INGEST_WEBHOOK_SECRET" -d '{"wait":true}'`.
+
 ## Tests
 
 ```bash

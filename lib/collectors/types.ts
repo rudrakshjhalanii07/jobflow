@@ -1,0 +1,35 @@
+import type { NormalizedJobInput } from "@/lib/ingestion/schema";
+
+/** Source types that have a collector. Must be values allowed by `source_configs.source_type`. */
+export type CollectorType = "greenhouse" | "lever";
+
+export type CollectContext = {
+  fetch: typeof fetch;
+  /** Aborts the HTTP request (time limit). */
+  signal?: AbortSignal;
+};
+
+export type CollectedBatch = {
+  /** Jobs in the normalized ingestion shape, ready for `ingestJob`. */
+  jobs: NormalizedJobInput[];
+  /** Postings the board returned that could not be read, one message each. */
+  problems: string[];
+};
+
+/**
+ * One job board API. An adapter only fetches and maps: it never touches the
+ * database, so it can be tested with a fake `fetch`. Ingestion, dedup and
+ * matching happen in `lib/ingestion`, the same as for every other source.
+ */
+export interface SourceAdapter {
+  type: CollectorType;
+  /** Validate a `source_configs.config` value; throws `CollectorError` with a readable message. */
+  checkConfig(raw: unknown): void;
+  /** Fetch every open posting on the configured board. Throws `CollectorError` on failure. */
+  collect(rawConfig: unknown, ctx: CollectContext): Promise<CollectedBatch>;
+}
+
+/** A failure worth showing on the run as it is (bad config, board not found, HTTP error). */
+export class CollectorError extends Error {
+  override name = "CollectorError";
+}
