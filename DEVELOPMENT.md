@@ -405,6 +405,12 @@ Plan, in order:
 3. Google Apps Script forwarding LinkedIn alert emails.
 4. Ashby, Remotive and Arbeitnow adapters; `source_configs` UI.
 
+Also added: password reset. "Forgot password?" on sign-in →
+`/forgot-password` sends the email from the app (PKCE, so open the link in the
+same browser) → `/auth/callback` → `/reset-password`. A recovery email sent
+from the Supabase dashboard can't work with PKCE, because the app never
+created its code verifier; request resets from the app instead.
+
 Step 1 so far: `POST /api/ingest` (auth, validation, idempotent source runs,
 per-job errors), with unit tests for the auth check and request schema and a
 local check of the 401/400/503 answers.

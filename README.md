@@ -76,9 +76,11 @@ You need Node.js 22+, pnpm 10 and the [Supabase CLI](https://supabase.com/docs/g
    Open http://localhost:3000, create your account, confirm the email, then
    complete onboarding (your profile and your stack).
 5. **Lock it down in the Supabase dashboard:**
-   - Authentication → URL Configuration: the Site URL is
-     `http://localhost:3000`, or your production URL plus
-     `<url>/auth/callback` once deployed.
+   - Authentication → URL Configuration: set the Site URL to
+     `http://localhost:3000` (or your production URL once deployed), and add
+     `http://localhost:3000/**` and `<production url>/**` to Redirect URLs.
+     Without them, confirmation and password-reset links fall back to the
+     Site URL and lose where they were going.
    - Authentication → Sign In / Providers: once your account exists, turn
      off "Allow new users to sign up".
 
