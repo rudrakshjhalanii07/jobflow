@@ -11,6 +11,7 @@ import { screenJob, screenKey, type Screening } from "@/lib/discovery/screen";
 import { knownScreened, recordScreened, touchScreened, upsertLeads, type ScreenedRow } from "@/lib/discovery/store";
 import { adapterFor } from "./index";
 import { HOUR, nextCadence } from "./cadence";
+import { closeMissing, reopenSeen } from "./closing";
 import { CollectorError } from "./types";
 
 type Db = SupabaseClient<Database>;
@@ -42,6 +43,10 @@ export type SourceResult = {
     /** Postings on the board right now that are relevant AND open to the owner. */
     relevantAndOpen: number;
     leadsAdded: number;
+    /** Jobs closed because they were missing from the board on this run and the previous complete one. */
+    closed: number;
+    /** Closed jobs that are on the board again. */
+    reopened: number;
     errors: number;
     deferred: number;
   };
@@ -135,6 +140,10 @@ async function collectOne(
   let screenedOut = 0;
   let strongNow = 0;
   let leadsAdded = 0;
+  let closed = 0;
+  let reopened = 0;
+  /** The board was fetched and every posting already stored was marked seen: missing jobs can be closed. */
+  let complete = false;
 
   try {
     const batch = await adapter.collect(config.config, {
@@ -165,8 +174,14 @@ async function collectOne(
     // Postings already stored from this source: mark them seen in bulk
     // instead of running each through ingestion again.
     const source = adapter.type;
-    const known = await knownExternalIds(supabase, userId, source, batch.jobs);
-    await touchKnown(supabase, userId, source, [...known]);
+    const { known, ok: lookedUp } = await knownExternalIds(supabase, userId, source, batch.jobs);
+    try {
+      reopened = (await reopenSeen(supabase, userId, source, [...known])).length;
+    } catch (e) {
+      errors.push({ message: e instanceof Error ? e.message : String(e) });
+    }
+    const touched = await touchKnown(supabase, userId, source, [...known]);
+    complete = lookedUp && touched;
     duplicate += known.size;
 
     const unknown = batch.jobs.filter((j) => {
@@ -226,6 +241,14 @@ async function collectOne(
     await Promise.all(Array.from({ length: Math.min(CONCURRENCY, fresh.length) }, worker));
     deferred = fresh.length - Math.min(next, fresh.length);
     if (deferred > 0) errors.push({ message: `Time limit reached: ${deferred} new postings left for the next run` });
+
+    if (complete) {
+      try {
+        closed = (await closeMissing(supabase, userId, config, runId)).length;
+      } catch (e) {
+        errors.push({ message: e instanceof Error ? e.message : String(e) });
+      }
+    }
   } catch (e) {
     const message = e instanceof CollectorError ? e.message : `Unexpected error: ${e instanceof Error ? e.message : String(e)}`;
     if (!(e instanceof CollectorError)) console.error("[collect]", config.source_type, config.name, e);
@@ -245,6 +268,7 @@ async function collectOne(
         fetched_count: fetched,
         inserted_count: inserted,
         duplicate_count: duplicate,
+        updated_count: closed + reopened,
         error_count: errors.length,
         errors: errors.slice(0, MAX_STORED_ERRORS) as unknown as NonNullable<Json>,
       })
@@ -258,7 +282,7 @@ async function collectOne(
     ...base,
     runId,
     status,
-    counts: { fetched, inserted, duplicate, screenedOut, relevantAndOpen: strongNow, leadsAdded, errors: errors.length, deferred },
+    counts: { fetched, inserted, duplicate, screenedOut, relevantAndOpen: strongNow, leadsAdded, closed, reopened, errors: errors.length, deferred },
     ...(errors.length ? { message: errors[0].message } : {}),
   };
 }
@@ -298,6 +322,7 @@ function chunks<T>(items: T[], size: number): T[][] {
 async function knownExternalIds(supabase: Db, userId: string, source: string, jobs: NormalizedJobInput[]) {
   const ids = [...new Set(jobs.map(externalIdOf).filter((id): id is string => Boolean(id)))];
   const known = new Set<string>();
+  let ok = true;
   for (const part of chunks(ids, ID_CHUNK)) {
     const { data, error } = await supabase
       .from("jobs")
@@ -308,14 +333,17 @@ async function knownExternalIds(supabase: Db, userId: string, source: string, jo
     // On a failed lookup, fall back to full ingestion, which dedups anyway.
     if (error) {
       console.error("[collect] known-id lookup failed", error.message);
+      ok = false;
       continue;
     }
     for (const row of data) if (row.external_id) known.add(row.external_id);
   }
-  return known;
+  return { known, ok };
 }
 
-async function touchKnown(supabase: Db, userId: string, source: string, ids: string[]) {
+/** Mark stored postings as seen on this run. False if any update failed. */
+async function touchKnown(supabase: Db, userId: string, source: string, ids: string[]): Promise<boolean> {
+  let ok = true;
   const now = new Date().toISOString();
   for (const part of chunks(ids, ID_CHUNK)) {
     const { error } = await supabase
@@ -324,6 +352,10 @@ async function touchKnown(supabase: Db, userId: string, source: string, ids: str
       .eq("user_id", userId)
       .eq("source", source)
       .in("external_id", part);
-    if (error) console.error("[collect] touch failed", error.message);
+    if (error) {
+      console.error("[collect] touch failed", error.message);
+      ok = false;
+    }
   }
+  return ok;
 }

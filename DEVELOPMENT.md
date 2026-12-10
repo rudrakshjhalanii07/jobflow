@@ -113,6 +113,21 @@ job fails with a message saying so (`cron.job_run_details`) and sends nothing.
   `external_id`) are only marked seen (`last_seen_at`, in bulk); only new ones
   go through `ingestJob` (four at a time). A rerun of a 300-posting board is
   a few seconds. New postings left over at the time limit are picked up next run.
+- **Closing** (`lib/collectors/closing.ts`). A board job missing from two
+  consecutive complete runs gets `jobs.closed_at` and a `job.closed` activity
+  entry; if it shows up again it is reopened (`job.reopened`). A job
+  belongs to a board through the metadata key its mapper writes
+  (`source_metadata.board` / `site` / `org`). No extra state: a complete run
+  stamps `last_seen_at` on every posting on the board, so "missing twice" is
+  `last_seen_at` older than the start of the board's previous successful or
+  partial run (minus 10 minutes for clock skew). A run counts as complete
+  only if the board was fetched and every stored posting was marked seen; a
+  failed fetch or lookup closes nothing. Closed jobs leave Discover's Matches
+  and Review tabs and the Overview counts; Everything, Shortlisted and the
+  job page show them with a "Closed" mark. The run's `updated_count` is
+  closed + reopened. HN jobs are never closed (a monthly thread, not a list
+  of open postings), and dormant boards aren't collected, so their jobs
+  stay as they are.
 - **Raw payload** is kept without the description fields (stored separately).
   `description_html` from boards is stored, never rendered as HTML.
 
@@ -651,8 +666,12 @@ owner's approval they were deleted (their rows are kept in a local copy),
 and their screening records stay. Lesson: deploy before (or together with)
 a migration that makes the old code's scheduled run behave differently.
 
-Next: closing postings that disappear from their board (`closed_at`);
-broader coverage (78% of companies found use an ATS JobFlow can't read yet,
+Closing (2026-12-10): board jobs missing from two consecutive complete runs
+get `closed_at` (see Collectors → Closing). No migration: the column already
+existed. Checked read-only against live: 99 board jobs, none missing from
+their board's latest run; the 84 HN jobs are out of scope.
+
+Next: broader coverage (78% of companies found use an ATS JobFlow can't read yet,
 or their own pages).
 
 #### Automated discovery, Phase 1: eligibility (live, 2026-12-09; backfill pending)
@@ -741,8 +760,8 @@ insert into public.source_configs (user_id, source_type, name, config) values
   ((select id from auth.users where email = 'you@example.com'), 'lever', 'Palantir', '{"site": "palantir", "companyName": "Palantir"}');
 ```
 
-Follow-ups: postings that disappear from a board are not marked closed yet;
-no per-board title filter (every posting is stored and matched, non-tech
+Follow-ups: postings that disappear from a board are marked closed since
+2026-12-10 (see Collectors → Closing); no per-board title filter (every posting is stored and matched, non-tech
 roles land in Irrelevant).
 
 ### Milestone 4: Companies, contacts, outreach, follow-ups
@@ -761,6 +780,9 @@ roles land in Irrelevant).
   don't say where remote applies are "unclear" too, and so hidden by default.
 - Jobs created before provenance was recorded have `submitted_via = NULL`
   ("unknown") and follow the automatic rules in Discover.
+- Closing only covers Greenhouse, Lever and Ashby boards. HN jobs, jobs you
+  add yourself and jobs on dormant boards are never marked closed: check the
+  apply link.
 - LinkedIn: only links and titles from alert emails or pasted URLs. JobFlow
   will not fetch LinkedIn pages (their terms and robots.txt forbid it); paste
   the description yourself.

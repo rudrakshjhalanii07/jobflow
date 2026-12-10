@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ashby, mapAshbyJob, type AshbyJob } from "@/lib/collectors/ashby";
 import { nextCadence } from "@/lib/collectors/cadence";
+import { boardKey as closingBoardKey, closingCutoff, SKEW_MARGIN_MS } from "@/lib/collectors/closing";
+import { mapGreenhouseJob, type GreenhouseJob } from "@/lib/collectors/greenhouse";
+import { mapLeverPosting, type LeverPosting } from "@/lib/collectors/lever";
 import type { CollectContext } from "@/lib/collectors/types";
 import { classifyEligibility, type EligibilityProfile } from "@/lib/eligibility/classify";
 import { buildDictionary, classify, DEFAULT_MATCH_SETTINGS, type ProfileTech } from "@/lib/matching/classify";
@@ -349,5 +352,47 @@ describe("nextCadence", () => {
   it("never makes hand-added boards or HN dormant", () => {
     expect(nextCadence({ ...base, verifiedAt: null, createdAt: "2026-01-01T00:00:00Z", strongNow: 0 }).dormant).toBe(false);
     expect(nextCadence({ ...base, sourceType: "hn", verifiedAt: "2026-01-01T00:00:00Z", strongNow: 0 }).dormant).toBe(false);
+  });
+});
+
+const GH_FOR_CLOSING = { id: 1, title: "Engineer", absolute_url: "https://job-boards.greenhouse.io/acme/jobs/1" } as GreenhouseJob;
+const LEVER_FOR_CLOSING = { id: "abc", text: "Engineer", hostedUrl: "https://jobs.lever.co/acme/abc" } as LeverPosting;
+
+describe("closing postings missing from their board", () => {
+  it("keys a board by the metadata field its mapper writes", () => {
+    const gh = mapGreenhouseJob(GH_FOR_CLOSING, { board: "acme" });
+    const lv = mapLeverPosting(LEVER_FOR_CLOSING, { site: "acme", companyName: "Acme", region: "global" });
+    const ab = mapAshbyJob(ASHBY_JOB, { org: "ramp", companyName: "Ramp" });
+    for (const [type, config, job] of [
+      ["greenhouse", { board: "acme" }, gh],
+      ["lever", { site: "acme", companyName: "Acme" }, lv],
+      ["ashby", { org: "ramp", companyName: "Ramp" }, ab],
+    ] as const) {
+      const key = closingBoardKey(type, config);
+      expect(key).not.toBeNull();
+      expect((job.metadata as Record<string, unknown>)[key!.field]).toBe(key!.value);
+    }
+  });
+
+  it("never closes jobs from HN or a config without its key", () => {
+    expect(closingBoardKey("hn", { month: "2026-12" })).toBeNull();
+    expect(closingBoardKey("greenhouse", {})).toBeNull();
+    expect(closingBoardKey("greenhouse", null)).toBeNull();
+    expect(closingBoardKey("career_page", { url: "https://acme.com/careers" })).toBeNull();
+  });
+
+  it("needs a previous complete run: one miss is not enough", () => {
+    expect(closingCutoff(null)).toBeNull();
+    expect(closingCutoff(undefined)).toBeNull();
+    expect(closingCutoff("not a date")).toBeNull();
+  });
+
+  it("cuts off just before the previous run started, allowing for clock skew", () => {
+    const cutoff = closingCutoff("2026-12-10T08:00:00.000Z")!;
+    expect(Date.parse("2026-12-10T08:00:00.000Z") - Date.parse(cutoff)).toBe(SKEW_MARGIN_MS);
+    // Seen by the previous run (stamped after it started): kept open.
+    expect("2026-12-10T08:00:03.000Z" < cutoff).toBe(false);
+    // Last seen on the run before that: missing twice, closed.
+    expect("2026-12-10T06:00:03.000Z" < cutoff).toBe(true);
   });
 });

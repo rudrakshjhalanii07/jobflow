@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { ApplicationBadge } from "@/components/applications/application-badge";
 import { CreateApplicationForm } from "@/components/applications/create-application-form";
+import { ClosedMark } from "@/components/jobs/closed-mark";
 import { asEligibility, EligibilityMark } from "@/components/jobs/eligibility";
 import { RelevanceMark } from "@/components/jobs/relevance";
 import { TechChip, chipsFor, type ChipKind } from "@/components/jobs/tech-chips";
@@ -76,11 +77,18 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
             Saved and matched against your stack.
           </p>
         )}
+        {job.closed_at && (
+          <p role="status" className="mb-5 rounded-md bg-muted px-3 py-2 text-sm">
+            This posting has been gone from its board since {formatDay(job.closed_at)}, so the role is probably filled. If it
+            comes back, JobFlow reopens it.
+          </p>
+        )}
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />
               <EligibilityMark eligibility={asEligibility(job.effective_eligibility)} overridden={Boolean(job.eligibility_override)} />
+              <ClosedMark closedAt={job.closed_at} />
             </div>
             <h1 className="text-3xl leading-tight sm:text-4xl">{job.title}</h1>
             <p className="text-base">

@@ -4,6 +4,7 @@ import { SOURCE_LABELS, isOneOf, JOB_SOURCES } from "@/lib/domain";
 import { ApplicationBadge } from "@/components/applications/application-badge";
 import { effectiveRelevance, firstOf, type JobListItem } from "@/lib/jobs/queries";
 import { employmentLabel, formatExperience, formatSalary, relativeDate, workplaceUnlessInLocation } from "@/lib/format";
+import { ClosedMark } from "./closed-mark";
 import { asEligibility, EligibilityMark } from "./eligibility";
 import { RelevanceMark } from "./relevance";
 import { TechChip, chipsFor } from "./tech-chips";
@@ -36,6 +37,7 @@ export function JobList({ jobs }: { jobs: JobListItem[] }) {
                   overridden={Boolean(job.eligibility_override)}
                   reason={firstOf(job.job_eligibility)?.reasons[0]}
                 />
+                <ClosedMark closedAt={job.closed_at} />
                 <ApplicationBadge application={firstOf(job.applications)} />
                 <span className="text-xs text-muted-foreground">
                   {isOneOf(JOB_SOURCES, job.source) ? SOURCE_LABELS[job.source] : job.source}

@@ -2,8 +2,8 @@
 
 Status: approved 2026-12-09. Plan of record for milestone 3 onward; it
 replaces the earlier "step 3 / step 4" list in DEVELOPMENT.md. Phase 1 live
-2026-12-09; phases 2 and 3 built 2026-12-10 (see DEVELOPMENT.md). Not yet
-built from phase 2: closing postings missing from their board (`closed_at`).
+2026-12-09; phases 2 and 3 built 2026-12-10 (see DEVELOPMENT.md), including
+closing postings missing from their board (`closed_at`).
 
 ## Goal
 

@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { ArrowDown } from "lucide-react";
 import { ApplicationBadge } from "@/components/applications/application-badge";
+import { ClosedMark } from "./closed-mark";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TRIAGE_LABELS, isOneOf, TRIAGE_STATUSES } from "@/lib/domain";
 import { employmentLabel, formatExperience, formatSalary, relativeDate, workplaceUnlessInLocation } from "@/lib/format";
@@ -78,6 +79,7 @@ export function JobTable({ jobs, sort, basePath, params }: { jobs: JobListItem[]
                 </Link>
                 <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                   {isOneOf(TRIAGE_STATUSES, job.triage_status) && job.triage_status !== "new" && <span>{TRIAGE_LABELS[job.triage_status]}</span>}
+                  <ClosedMark closedAt={job.closed_at} />
                   <ApplicationBadge application={application} />
                 </div>
               </TableCell>
