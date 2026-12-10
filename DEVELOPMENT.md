@@ -582,7 +582,7 @@ Remaining / follow-ups (not in M2 scope):
 Ashby, HN discovery, Gmail alerts, contacts). The original list below is kept
 for history; steps 1 and 2 are done.
 
-#### Automated discovery, Phases 2 and 3: boards and discovery (live 2026-12-10; deploy pending)
+#### Automated discovery, Phases 2 and 3: boards and discovery (live and deployed 2026-12-10)
 
 Built:
 
@@ -644,9 +644,16 @@ default view: 11 jobs, all relevant and open to the owner. A second run
 added nothing. Test accounts untouched (127 jobs, 4 boards, no leads or
 screened rows).
 
-Still to do: deploy. Until then the deployed collector (old code: Greenhouse
-and Lever only, no screening, reads `enabled`) collects Distru without
-screening, and the daily `/api/discover` call gets a 404.
+Deployed from Git on 2026-12-10 (08:19 UTC). The previous deployment's
+08:17 collection ran first and stored 4 Distru postings the screen had
+rejected (old code: no screening, rules v1, no eligibility check); with the
+owner's approval they were deleted (their rows are kept in a local copy),
+and their screening records stay. Lesson: deploy before (or together with)
+a migration that makes the old code's scheduled run behave differently.
+
+Next: closing postings that disappear from their board (`closed_at`);
+broader coverage (78% of companies found use an ATS JobFlow can't read yet,
+or their own pages).
 
 #### Automated discovery, Phase 1: eligibility (live, 2026-12-09; backfill pending)
 
