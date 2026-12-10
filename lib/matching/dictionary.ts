@@ -14,7 +14,9 @@
 // Bump RULE_VERSION whenever matching behaviour changes, so stored matches
 // can be identified as stale and recomputed.
 
-export const RULE_VERSION = 1;
+// 2 (2026-12-10): the job title gates relevance (non-engineering roles are
+//   irrelevant; titles that name no role are at most Review).
+export const RULE_VERSION = 2;
 
 export type TechGroup =
   | "language"

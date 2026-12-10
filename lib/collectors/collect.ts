@@ -1,14 +1,20 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables } from "@/lib/supabase/database.types";
+import type { EligibilityProfile } from "@/lib/eligibility/classify";
+import { loadEligibilityProfile } from "@/lib/eligibility/service";
 import { loadMatcher, type Matcher } from "@/lib/matching/service";
 import { ingestJob } from "@/lib/ingestion/ingest";
+import { canonicalizeJobUrl } from "@/lib/ingestion/normalize";
 import type { NormalizedJobInput } from "@/lib/ingestion/schema";
+import { screenJob, screenKey, type Screening } from "@/lib/discovery/screen";
+import { knownScreened, recordScreened, touchScreened, upsertLeads, type ScreenedRow } from "@/lib/discovery/store";
 import { adapterFor } from "./index";
+import { HOUR, nextCadence } from "./cadence";
 import { CollectorError } from "./types";
 
 type Db = SupabaseClient<Database>;
-type SourceConfig = Pick<Tables<"source_configs">, "id" | "source_type" | "name" | "config">;
+type SourceConfig = Pick<Tables<"source_configs">, "id" | "source_type" | "name" | "config" | "status" | "verified_at" | "last_yield_at" | "created_at">;
 
 /** Per board request. */
 const FETCH_TIMEOUT_MS = 30_000;
@@ -27,7 +33,18 @@ export type SourceResult = {
   sourceType: string;
   runId?: string;
   status: RunStatus | "skipped" | "deferred";
-  counts?: { fetched: number; inserted: number; duplicate: number; errors: number; deferred: number };
+  counts?: {
+    fetched: number;
+    inserted: number;
+    duplicate: number;
+    /** Left out of jobs by the screen (irrelevant or not open to the owner); recorded in screened_postings. */
+    screenedOut: number;
+    /** Postings on the board right now that are relevant AND open to the owner. */
+    relevantAndOpen: number;
+    leadsAdded: number;
+    errors: number;
+    deferred: number;
+  };
   message?: string;
 };
 
@@ -40,15 +57,16 @@ export type CollectOptions = {
   fetch?: typeof fetch;
 };
 
-/** The owner's enabled configs that have a collector, least recently run first. */
+/** The owner's active configs that are due (or the one asked for), least recently run first. */
 export async function loadDueConfigs(supabase: Db, userId: string, configId?: string): Promise<SourceConfig[]> {
   let query = supabase
     .from("source_configs")
-    .select("id, source_type, name, config")
+    .select("id, source_type, name, config, status, verified_at, last_yield_at, created_at")
     .eq("user_id", userId)
-    .eq("enabled", true)
     .order("last_run_at", { ascending: true, nullsFirst: true });
-  if (configId) query = query.eq("id", configId);
+  // A manual run of one source works in any status except rejected; scheduled runs take active, due sources.
+  if (configId) query = query.eq("id", configId).neq("status", "rejected");
+  else query = query.eq("status", "active").or(`next_run_at.is.null,next_run_at.lte.${new Date().toISOString()}`);
   const { data, error } = await query;
   if (error) throw new Error(`Could not load sources: ${error.message}`);
   return data;
@@ -63,6 +81,7 @@ export async function collectAll(supabase: Db, userId: string, options: CollectO
   const configs = await loadDueConfigs(supabase, userId, options.configId);
   const results: SourceResult[] = [];
   let matcher: Matcher | undefined;
+  let eligibility: EligibilityProfile | undefined;
 
   for (const config of configs) {
     const base = { configId: config.id, name: config.name, sourceType: config.source_type };
@@ -76,7 +95,8 @@ export async function collectAll(supabase: Db, userId: string, options: CollectO
       continue;
     }
     matcher ??= await loadMatcher(supabase, userId);
-    results.push(await collectOne(supabase, userId, config, options, matcher));
+    eligibility ??= await loadEligibilityProfile(supabase, userId);
+    results.push(await collectOne(supabase, userId, config, options, matcher, eligibility));
   }
   return results;
 }
@@ -87,6 +107,7 @@ async function collectOne(
   config: SourceConfig,
   options: CollectOptions,
   matcher: Matcher,
+  eligibility: EligibilityProfile,
 ): Promise<SourceResult> {
   const base = { configId: config.id, name: config.name, sourceType: config.source_type };
   const adapter = adapterFor(config.source_type)!;
@@ -111,6 +132,10 @@ async function collectOne(
   let duplicate = 0;
   let deferred = 0;
 
+  let screenedOut = 0;
+  let strongNow = 0;
+  let leadsAdded = 0;
+
   try {
     const batch = await adapter.collect(config.config, {
       fetch: options.fetch ?? fetch,
@@ -119,6 +144,24 @@ async function collectOne(
     fetched = batch.jobs.length;
     for (const message of batch.problems) errors.push({ message });
 
+    // Opportunity sources also name companies; the resolver looks for their boards.
+    if (batch.leads?.length) {
+      try {
+        leadsAdded = (await upsertLeads(supabase, userId, batch.leads)).added;
+      } catch (e) {
+        errors.push({ message: `Could not store company leads: ${e instanceof Error ? e.message : String(e)}` });
+      }
+    }
+
+    // Screen every posting (pure and fast): relevance and eligibility, each by its own classifier.
+    const key = screenKey(matcher, eligibility);
+    const screenings = new Map<NormalizedJobInput, Screening | null>();
+    for (const job of batch.jobs) {
+      const s = screenJob(job, matcher, eligibility);
+      screenings.set(job, s);
+      if (s?.strong) strongNow++;
+    }
+
     // Postings already stored from this source: mark them seen in bulk
     // instead of running each through ingestion again.
     const source = adapter.type;
@@ -126,16 +169,48 @@ async function collectOne(
     await touchKnown(supabase, userId, source, [...known]);
     duplicate += known.size;
 
-    const fresh = batch.jobs.filter((j) => {
+    const unknown = batch.jobs.filter((j) => {
       const id = externalIdOf(j);
       return !id || !known.has(id);
     });
+
+    // Postings screened out before with the same rules and profile: only mark them seen.
+    const prevScreened = await knownScreened(supabase, userId, source, unknown.map(externalIdOf).filter((id): id is string => Boolean(id)));
+    const stillOut: string[] = [];
+    const toRecord: ScreenedRow[] = [];
+    const fresh: NormalizedJobInput[] = [];
+    for (const job of unknown) {
+      const id = externalIdOf(job);
+      const s = screenings.get(job);
+      if (id && prevScreened.get(id) === key) {
+        stillOut.push(id);
+        screenedOut++;
+        continue;
+      }
+      if (id && s && !s.keep) {
+        toRecord.push({
+          source,
+          externalId: id,
+          canonicalUrl: canonicalizeJobUrl((job.sourceUrl ?? job.applyUrl) as string | undefined)?.canonicalUrl ?? null,
+          companyName: String(job.companyName),
+          title: String(job.title),
+          location: (job.location as string | undefined) ?? null,
+          screening: s,
+        });
+        screenedOut++;
+        continue;
+      }
+      fresh.push(job);
+    }
+    await touchScreened(supabase, userId, source, stillOut);
+    await recordScreened(supabase, userId, config.id, key, toRecord);
+
     let next = 0;
     const worker = async () => {
       while (next < fresh.length) {
         if (Date.now() > options.deadline) return;
         const job = fresh[next++];
-        const outcome = await ingestJob(supabase, userId, job, { sourceRunId: runId, matcher });
+        const outcome = await ingestJob(supabase, userId, job, { submittedVia: "collector", sourceRunId: runId, matcher, eligibility });
         if (outcome.status === "inserted") inserted++;
         else if (outcome.status === "duplicate") duplicate++;
         else
@@ -157,7 +232,7 @@ async function collectOne(
     errors.push({ message });
   }
 
-  const saved = inserted + duplicate;
+  const saved = inserted + duplicate + screenedOut;
   const status: RunStatus = errors.length === 0 ? "success" : saved === 0 && deferred === 0 ? "failed" : "partial";
 
   const finishedAt = new Date().toISOString();
@@ -174,7 +249,7 @@ async function collectOne(
         errors: errors.slice(0, MAX_STORED_ERRORS) as unknown as NonNullable<Json>,
       })
       .eq("id", runId),
-    supabase.from("source_configs").update({ last_run_at: finishedAt, last_status: status }).eq("id", config.id),
+    supabase.from("source_configs").update(sourcePatch(config, status, finishedAt, strongNow, fetched)).eq("id", config.id),
   ]);
   if (finish.error) console.error("[collect] could not finish run", runId, finish.error.message);
   if (stamp.error) console.error("[collect] could not stamp source", config.id, stamp.error.message);
@@ -183,9 +258,31 @@ async function collectOne(
     ...base,
     runId,
     status,
-    counts: { fetched, inserted, duplicate, errors: errors.length, deferred },
+    counts: { fetched, inserted, duplicate, screenedOut, relevantAndOpen: strongNow, leadsAdded, errors: errors.length, deferred },
     ...(errors.length ? { message: errors[0].message } : {}),
   };
+}
+
+function sourcePatch(config: SourceConfig, status: RunStatus, finishedAt: string, strongNow: number, fetched: number) {
+  const patch: Database["public"]["Tables"]["source_configs"]["Update"] = { last_run_at: finishedAt, last_status: status };
+  // A failed fetch says nothing about the board's postings: retry on the normal schedule, don't change its lifecycle.
+  if (status === "failed") {
+    patch.next_run_at = new Date(Date.parse(finishedAt) + 2 * HOUR).toISOString();
+    return patch;
+  }
+  const cadence = nextCadence({
+    now: Date.parse(finishedAt),
+    strongNow,
+    lastYieldAt: config.last_yield_at,
+    verifiedAt: config.verified_at,
+    createdAt: config.created_at,
+    sourceType: config.source_type,
+  });
+  patch.next_run_at = cadence.nextRunAt;
+  if (strongNow > 0) patch.last_yield_at = finishedAt;
+  patch.stats = { postings: fetched, relevant_and_open: strongNow, checked_at: finishedAt };
+  if (cadence.dormant && config.status === "active") patch.status = "dormant";
+  return patch;
 }
 
 function externalIdOf(job: NormalizedJobInput): string | undefined {

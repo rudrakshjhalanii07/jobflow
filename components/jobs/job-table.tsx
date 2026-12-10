@@ -8,6 +8,7 @@ import type { JobSort } from "@/lib/jobs/filters";
 import { effectiveRelevance, firstOf, type JobListItem } from "@/lib/jobs/queries";
 import { listHref } from "@/lib/list-params";
 import { cn } from "@/lib/utils";
+import { asEligibility, EligibilityMark } from "./eligibility";
 import { RelevanceMark } from "./relevance";
 import { TechChip, chipsFor } from "./tech-chips";
 import { TriageButtons } from "./triage-buttons";
@@ -83,6 +84,12 @@ export function JobTable({ jobs, sort, basePath, params }: { jobs: JobListItem[]
               <TableCell className="max-w-48 whitespace-normal">{job.company_name}</TableCell>
               <TableCell className="max-w-44 whitespace-normal text-muted-foreground">
                 {[job.location, workplaceUnlessInLocation(job.workplace_type, job.location)].filter(Boolean).join(" · ") || "—"}
+                <EligibilityMark
+                  className="mt-1 flex"
+                  eligibility={asEligibility(job.effective_eligibility)}
+                  overridden={Boolean(job.eligibility_override)}
+                  reason={firstOf(job.job_eligibility)?.reasons[0]}
+                />
               </TableCell>
               <TableCell className="text-muted-foreground">{employmentLabel(job.employment_type) ?? "—"}</TableCell>
               <TableCell className="text-muted-foreground tabular">{formatExperience(job.experience_min, job.experience_max) ?? "—"}</TableCell>

@@ -11,7 +11,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "check": "pnpm typecheck && pnpm lint && pnpm test",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "backfill:eligibility": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/backfill-eligibility.ts",
+    "discover": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/discover.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

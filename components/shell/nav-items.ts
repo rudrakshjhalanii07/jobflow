@@ -6,6 +6,7 @@ import {
   Compass,
   LayoutDashboard,
   Mail,
+  Radar,
   Settings,
   Star,
   Users,
@@ -25,5 +26,6 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/outreach", label: "Outreach", icon: Mail, milestone: 4 },
   { href: "/follow-ups", label: "Follow-ups", icon: BellRing, milestone: 4 },
   { href: "/analytics", label: "Analytics", icon: BarChart3, milestone: 5 },
+  { href: "/sources", label: "Sources", icon: Radar },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

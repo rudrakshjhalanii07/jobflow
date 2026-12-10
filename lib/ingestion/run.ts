@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json } from "@/lib/supabase/database.types";
+import { loadEligibilityProfile } from "@/lib/eligibility/service";
 import { loadMatcher } from "@/lib/matching/service";
 import { ingestJob, type IngestOutcome } from "./ingest";
 import type { NormalizedJobInput } from "./schema";
@@ -76,12 +77,13 @@ export async function runIngestBatch(supabase: Db, userId: string, request: Inge
 
   const runId = created.data.id;
   const matcher = await loadMatcher(supabase, userId);
+  const eligibility = await loadEligibilityProfile(supabase, userId);
   let inserted = 0;
   let duplicate = 0;
   const errors: { index: number; message: string }[] = [];
 
   for (const [index, job] of request.jobs.entries()) {
-    const outcome = await ingestJob(supabase, userId, job as NormalizedJobInput, { sourceRunId: runId, matcher });
+    const outcome = await ingestJob(supabase, userId, job as NormalizedJobInput, { submittedVia: "ingest_webhook", sourceRunId: runId, matcher, eligibility });
     if (outcome.status === "inserted") inserted++;
     else if (outcome.status === "duplicate") duplicate++;
     else errors.push({ index, message: describe(outcome) ?? "Unknown error" });

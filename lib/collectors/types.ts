@@ -1,7 +1,8 @@
 import type { NormalizedJobInput } from "@/lib/ingestion/schema";
+import type { CompanyLead } from "@/lib/discovery/types";
 
 /** Source types that have a collector. Must be values allowed by `source_configs.source_type`. */
-export type CollectorType = "greenhouse" | "lever";
+export type CollectorType = "greenhouse" | "lever" | "ashby" | "hn";
 
 export type CollectContext = {
   fetch: typeof fetch;
@@ -14,6 +15,8 @@ export type CollectedBatch = {
   jobs: NormalizedJobInput[];
   /** Postings the board returned that could not be read, one message each. */
   problems: string[];
+  /** Companies the source points at (opportunity sources such as HN); the resolver looks for their boards. */
+  leads?: CompanyLead[];
 };
 
 /**

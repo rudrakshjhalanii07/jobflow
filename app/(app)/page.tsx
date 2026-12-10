@@ -7,6 +7,8 @@ import { EmptyState, PageBody, PageHeader, SectionTitle } from "@/components/pag
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireOnboardedUser } from "@/lib/auth";
+import { isConfigured } from "@/lib/eligibility/classify";
+import { toEligibilityProfile } from "@/lib/eligibility/service";
 import { relativeDate, workplaceUnlessInLocation } from "@/lib/format";
 import { effectiveRelevance, getOverview } from "@/lib/jobs/queries";
 
@@ -31,7 +33,8 @@ function Stat({ label, value, href, note }: { label: string; value: number; href
 
 async function OverviewContent() {
   const { supabase, user, profile } = await requireOnboardedUser();
-  const o = await getOverview(supabase, user.id);
+  const eligibilityConfigured = isConfigured(toEligibilityProfile(profile));
+  const o = await getOverview(supabase, user.id, eligibilityConfigured);
   const firstName = profile.full_name?.split(" ")[0];
 
   return (
@@ -52,7 +55,7 @@ async function OverviewContent() {
       />
       <PageBody className="space-y-14">
         <dl className="grid grid-cols-2 gap-x-8 gap-y-8 border-b border-border pb-10 sm:grid-cols-3 lg:grid-cols-6">
-          <Stat label="Jobs discovered" value={o.total} href="/jobs?status=" />
+          <Stat label="Jobs discovered" value={o.total} href="/jobs?show=all&status=all" />
           <Stat label="Highly relevant" value={o.highly} href="/jobs?relevance=highly_relevant" />
           <Stat label="Relevant" value={o.relevant} href="/jobs?relevance=relevant" />
           <Stat label="To review" value={o.review} href="/jobs?relevance=review" />
@@ -65,12 +68,12 @@ async function OverviewContent() {
             aside={
               o.recent.length > 0 && (
                 <Link href="/jobs" className="inline-flex items-center gap-1 hover:text-foreground">
-                  All jobs <ArrowRight className="size-3.5" />
+                  All matches <ArrowRight className="size-3.5" />
                 </Link>
               )
             }
           >
-            Latest jobs
+            Latest matches
           </SectionTitle>
           {o.recent.length === 0 ? (
             <EmptyState
@@ -120,6 +123,28 @@ async function OverviewContent() {
                 </Link>
               )}
             </p>
+            {eligibilityConfigured ? (
+              (o.notOpen > 0 || o.unclear > 0) && (
+                <p className="mt-2 text-sm text-muted-foreground">
+                  Relevant but hidden:{" "}
+                  <Link href="/jobs?elig=not_eligible" className="text-foreground underline underline-offset-4">
+                    {o.notOpen} not open to you
+                  </Link>
+                  ,{" "}
+                  <Link href="/jobs?elig=unclear" className="text-foreground underline underline-offset-4">
+                    {o.unclear} unclear
+                  </Link>
+                  .
+                </p>
+              )
+            ) : (
+              <p className="mt-2 text-sm text-muted-foreground">
+                <Link href="/settings#eligibility" className="text-foreground underline underline-offset-4">
+                  Say where you can work
+                </Link>{" "}
+                to hide jobs that aren&rsquo;t open to you.
+              </p>
+            )}
           </div>
         </section>
       </PageBody>

@@ -14,7 +14,7 @@ export default function JobsPage({ searchParams }: PageProps<"/jobs">) {
     <>
       <PageHeader
         title="Discover jobs"
-        description="Every job collected or added, sorted against your stack. Newest first."
+        description="Relevant jobs you can take, and every job you add yourself. Review and Everything hold the rest."
         actions={
           <Button render={<Link href="/jobs/new" />}>
             <Plus /> Add a job
@@ -23,7 +23,7 @@ export default function JobsPage({ searchParams }: PageProps<"/jobs">) {
       />
       <PageBody>
         <Suspense fallback={<ListSkeleton />}>
-          <JobResults searchParams={searchParams} basePath="/jobs" />
+          <JobResults searchParams={searchParams} basePath="/jobs" discover />
         </Suspense>
       </PageBody>
     </>

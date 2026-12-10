@@ -3,6 +3,8 @@ import { Search, SlidersHorizontal } from "lucide-react";
 import { fieldClass, HiddenParams } from "@/components/list/list-controls";
 import { Button } from "@/components/ui/button";
 import {
+  ELIGIBILITY,
+  ELIGIBILITY_LABELS,
   EMPLOYMENT_LABELS,
   EMPLOYMENT_TYPES,
   JOB_SOURCES,
@@ -74,16 +76,19 @@ export function JobFiltersForm({
   hideStatus,
   keep,
   options,
+  defaults,
 }: {
   filters: JobFilters;
   action: string;
   hideStatus?: boolean;
   keep: Record<string, string | string[] | undefined>;
   options: FilterOptions;
+  /** What "no choice" means for relevance and eligibility (Discover's default view). */
+  defaults?: { relevance: string; elig: string };
 }) {
   const more = [filters.employment, filters.exp, filters.salary, filters.currency, filters.tech?.length, filters.posted, filters.company, filters.source];
   const moreActive = more.filter(Boolean).length;
-  const active = Object.entries(filters).some(([k, v]) => v !== undefined && !(hideStatus && k === "status"));
+  const active = Object.entries(filters).some(([k, v]) => v !== undefined && k !== "show" && !(hideStatus && k === "status"));
   const selectedTech = filters.tech ?? [];
   const techOptions = [
     ...options.technologies,
@@ -102,7 +107,14 @@ export function JobFiltersForm({
             <input name="q" aria-label="Search" type="search" defaultValue={filters.q ?? ""} placeholder="Title, company or location" className={cn(fieldClass, "w-full pl-8")} />
           </span>
         </label>
-        <Select name="relevance" label="Relevance" value={filters.relevance} allLabel="Any" options={RELEVANCE.map((r) => ({ value: r, label: RELEVANCE_LABELS[r] }))} />
+        <Select name="relevance" label="Relevance" value={filters.relevance} allLabel={defaults?.relevance ?? "Any"} options={RELEVANCE.map((r) => ({ value: r, label: RELEVANCE_LABELS[r] }))} />
+        <Select
+          name="elig"
+          label="Eligibility"
+          value={filters.elig}
+          allLabel={defaults?.elig ?? "Any"}
+          options={[...ELIGIBILITY.map((e) => ({ value: e, label: ELIGIBILITY_LABELS[e] })), { value: "unchecked", label: "Not checked" }]}
+        />
         {!hideStatus && (
           <Select
             name="status"
@@ -118,7 +130,7 @@ export function JobFiltersForm({
             Apply
           </Button>
           {active && (
-            <Button variant="ghost" className="h-9" render={<Link href={action} />}>
+            <Button variant="ghost" className="h-9" render={<Link href={keep.show ? `${action}?show=${keep.show}` : action} />}>
               Clear
             </Button>
           )}

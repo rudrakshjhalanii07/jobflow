@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { listHref } from "@/lib/list-params";
-import { activeFilterCount, jobStateParams, parseJobListState, postedSince } from "./filters";
+import { activeFilterCount, discoverGate, jobStateParams, parseJobListState, postedSince } from "./filters";
 
 describe("parseJobListState", () => {
   it("has sensible defaults", () => {
@@ -100,5 +100,33 @@ describe("helpers", () => {
 
   it("computes the posted-within window", () => {
     expect(postedSince("7", new Date("2026-12-09T12:00:00Z"))).toBe("2026-12-02T12:00:00.000Z");
+  });
+});
+
+describe("discoverGate", () => {
+  const gate = (params: Record<string, string>, configured = true) => discoverGate(parseJobListState(params).filters, configured);
+
+  it("shows relevant jobs open to you, and always your own submissions", () => {
+    expect(gate({})).toBe(
+      "submitted_via.eq.app_form,and(effective_relevance.in.(highly_relevant,relevant),or(effective_eligibility.is.null,effective_eligibility.in.(eligible,likely)))",
+    );
+  });
+
+  it("ignores eligibility until it is set up", () => {
+    expect(gate({}, false)).toBe("submitted_via.eq.app_form,effective_relevance.in.(highly_relevant,relevant)");
+  });
+
+  it("lets a chosen filter replace its part of the default", () => {
+    expect(gate({ relevance: "review" })).toBe(
+      "submitted_via.eq.app_form,or(effective_eligibility.is.null,effective_eligibility.in.(eligible,likely))",
+    );
+    expect(gate({ elig: "unclear" })).toBe("submitted_via.eq.app_form,effective_relevance.in.(highly_relevant,relevant)");
+    expect(gate({ relevance: "review", elig: "unclear" })).toBeNull();
+  });
+
+  it("is off with show=all, which is not counted as a filter", () => {
+    expect(gate({ show: "all" })).toBeNull();
+    expect(activeFilterCount(parseJobListState({ show: "all" }).filters)).toBe(0);
+    expect(parseJobListState({ show: "everything", elig: "maybe" }).filters).toEqual({});
   });
 });

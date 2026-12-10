@@ -4,8 +4,8 @@ import { useState, useTransition } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { RELEVANCE, RELEVANCE_LABELS } from "@/lib/domain";
-import { saveJobNotes, setRelevanceOverride } from "../actions";
+import { ELIGIBILITY, ELIGIBILITY_LABELS, RELEVANCE, RELEVANCE_LABELS } from "@/lib/domain";
+import { saveJobNotes, setEligibilityOverride, setRelevanceOverride } from "../actions";
 
 export function RelevanceOverride({ jobId, override }: { jobId: string; override: string | null }) {
   const [pending, start] = useTransition();
@@ -30,6 +30,36 @@ export function RelevanceOverride({ jobId, override }: { jobId: string; override
         {RELEVANCE.map((r) => (
           <option key={r} value={r}>
             {RELEVANCE_LABELS[r]}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+export function EligibilityOverride({ jobId, override }: { jobId: string; override: string | null }) {
+  const [pending, start] = useTransition();
+  return (
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      Your verdict
+      {/* Labelled by the wrapping <label>. ux-lint-disable-next-line select-without-label */}
+      <select
+        className="h-8 rounded-md border border-input bg-card px-2 text-sm text-foreground disabled:opacity-60"
+        defaultValue={override ?? ""}
+        disabled={pending}
+        onChange={(e) => {
+          const value = e.target.value || null;
+          start(async () => {
+            const r = await setEligibilityOverride(jobId, value);
+            if (r?.error) toast.error(r.error);
+            else toast.success(value ? `Marked ${ELIGIBILITY_LABELS[value as keyof typeof ELIGIBILITY_LABELS].toLowerCase()}` : "Using the automatic check");
+          });
+        }}
+      >
+        <option value="">Use automatic check</option>
+        {ELIGIBILITY.map((e) => (
+          <option key={e} value={e}>
+            {ELIGIBILITY_LABELS[e]}
           </option>
         ))}
       </select>

@@ -134,7 +134,8 @@ test("server-side pagination is consistent across views and sorts", async ({ pag
   expect(error).toBeNull();
 
   await signIn(page, userA());
-  await page.goto("/jobs?q=Pager&sort=title&per=10");
+  // Inserted directly (no provenance, not matched): only "Everything" shows them.
+  await page.goto("/jobs?show=all&q=Pager&sort=title&per=10");
   await expect(page.getByText("23 jobs, showing 1–10").filter({ visible: true })).toBeVisible();
   await expect(page.getByText("Page 1 of 3").filter({ visible: true })).toBeVisible();
   expect(await titles(page)).toEqual(Array.from({ length: 10 }, (_, i) => `Paged role ${String(i + 1).padStart(2, "0")}`));
@@ -155,19 +156,19 @@ test("server-side pagination is consistent across views and sorts", async ({ pag
   await expect(page.getByRole("button", { name: "Next" })).toBeDisabled();
 
   // Changing a filter resets to page 1.
-  await page.goto("/jobs?q=Pager&sort=title&per=10&page=3");
+  await page.goto("/jobs?show=all&q=Pager&sort=title&per=10&page=3");
   await page.getByLabel("Search").filter({ visible: true }).fill("Paged role 2");
   await page.getByRole("button", { name: "Apply" }).click();
   await expect(page).not.toHaveURL(/page=/);
   await expect(page.getByText("4 jobs").filter({ visible: true })).toBeVisible(); // "Paged role 2" matches roles 20–23
   // Past the last page: an honest message, not an empty list.
-  await page.goto("/jobs?q=Pager&per=10&page=9");
+  await page.goto("/jobs?show=all&q=Pager&per=10&page=9");
   await expect(page.getByText("There are only 3 pages").filter({ visible: true })).toBeVisible();
   await page.getByRole("link", { name: "Go to page 3" }).click();
   await expect(page.getByText("showing 21–23").filter({ visible: true })).toBeVisible();
 
   // Page size.
-  await page.goto("/jobs?q=Pager");
+  await page.goto("/jobs?show=all&q=Pager");
   await page.getByLabel("Per page").filter({ visible: true }).selectOption("50");
   await expect(page).toHaveURL(/per=50/);
   await expect(page.getByText("23 jobs").filter({ visible: true })).toBeVisible();

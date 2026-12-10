@@ -1,6 +1,9 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database, Json, Tables } from "@/lib/supabase/database.types";
+import type { SubmittedVia } from "@/lib/domain";
+import type { EligibilityProfile } from "@/lib/eligibility/classify";
+import { classifyAndStore, loadEligibilityProfile } from "@/lib/eligibility/service";
 import { loadMatcher, matchAndStore, type Matcher } from "@/lib/matching/service";
 import { domainFromUrl, normalizeCompanyName } from "./normalize";
 import { normalizedJobSchema, prepareJob, type NormalizedJobInput, type PreparedJob } from "./schema";
@@ -13,10 +16,19 @@ export type IngestOutcome =
   | { status: "invalid"; issues: { path: string; message: string }[] }
   | { status: "error"; message: string };
 
+/**
+ * Which door a job came in by (`jobs.submitted_via`). Provenance is set here,
+ * by the server, never inferred from `source` or from missing fields: the
+ * owner's own submissions are the ones made through the app's form.
+ */
+
 export type IngestOptions = {
+  submittedVia: SubmittedVia;
   sourceRunId?: string;
   /** Reuse one matcher across a batch. */
   matcher?: Matcher;
+  /** Reuse one eligibility profile across a batch. */
+  eligibility?: EligibilityProfile;
 };
 
 const UNIQUE_VIOLATION = "23505";
@@ -92,7 +104,7 @@ export async function ingestJob(
   supabase: Db,
   userId: string,
   input: NormalizedJobInput,
-  options: IngestOptions = {},
+  options: IngestOptions,
 ): Promise<IngestOutcome> {
   const parsed = normalizedJobSchema.safeParse(input);
   if (!parsed.success) {
@@ -144,6 +156,7 @@ export async function ingestJob(
         published_at: job.publishedAt?.toISOString() ?? null,
         expires_at: job.expiresAt?.toISOString() ?? null,
         fingerprint: job.fingerprint,
+        submitted_via: options.submittedVia,
         source_metadata: metadata,
         raw: (job.raw as Json | undefined) ?? null,
       })
@@ -171,13 +184,22 @@ export async function ingestJob(
       console.error("[ingest] matching failed for", jobId, e instanceof Error ? e.message : e);
     }
 
+    let eligibility: string | null = null;
+    try {
+      const profile = options.eligibility ?? (await loadEligibilityProfile(supabase, userId));
+      eligibility = (await classifyAndStore(supabase, userId, { id: jobId, ...eligibilityFields(job) }, profile, null)).verdict;
+    } catch (e) {
+      // The job is saved; eligibility is re-checked whenever Settings are saved.
+      console.error("[ingest] eligibility failed for", jobId, e instanceof Error ? e.message : e);
+    }
+
     await supabase.from("activity_log").insert({
       user_id: userId,
       entity_type: "job",
       entity_id: jobId,
       job_id: jobId,
       action: "job.discovered",
-      details: { source: job.source, relevance },
+      details: { source: job.source, relevance, eligibility, submitted_via: options.submittedVia },
     });
 
     return { status: "inserted", jobId, relevance };
@@ -195,13 +217,29 @@ async function touchExisting(supabase: Db, row: Pick<Tables<"jobs">, "id" | "des
   if (error) console.error("[ingest] touch failed", error.message);
   if (gainedDescription) {
     // New text means new technologies: rematch.
-    const { data } = await supabase.from("jobs").select("id, title, description, user_id").eq("id", row.id).single();
+    const { data } = await supabase
+      .from("jobs")
+      .select("id, title, description, user_id, location, workplace_type, source, raw")
+      .eq("id", row.id)
+      .single();
     if (data) {
       try {
         await matchAndStore(supabase, data.user_id, data, await loadMatcher(supabase, data.user_id));
+        await classifyAndStore(supabase, data.user_id, data, await loadEligibilityProfile(supabase, data.user_id));
       } catch (e) {
         console.error("[ingest] rematch failed", e instanceof Error ? e.message : e);
       }
     }
   }
+}
+
+function eligibilityFields(job: PreparedJob) {
+  return {
+    title: job.title,
+    location: job.location ?? null,
+    workplace_type: job.workplaceType ?? null,
+    description: job.description ?? null,
+    source: job.source,
+    raw: job.raw,
+  };
 }

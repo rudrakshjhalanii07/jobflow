@@ -5,17 +5,18 @@ import { Suspense } from "react";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { ApplicationBadge } from "@/components/applications/application-badge";
 import { CreateApplicationForm } from "@/components/applications/create-application-form";
+import { asEligibility, EligibilityMark } from "@/components/jobs/eligibility";
 import { RelevanceMark } from "@/components/jobs/relevance";
 import { TechChip, chipsFor, type ChipKind } from "@/components/jobs/tech-chips";
 import { TriageButtons } from "@/components/jobs/triage-buttons";
 import { PageBody } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireOnboardedUser } from "@/lib/auth";
-import { SOURCE_LABELS, TRIAGE_LABELS, isOneOf, JOB_SOURCES, TRIAGE_STATUSES } from "@/lib/domain";
+import { ELIGIBILITY_LABELS, SOURCE_LABELS, TRIAGE_LABELS, isOneOf, JOB_SOURCES, TRIAGE_STATUSES } from "@/lib/domain";
 import { listStatuses } from "@/lib/applications/queries";
 import { absoluteDate, employmentLabel, formatDay, formatExperience, formatSalary, relativeDate, workplaceLabel } from "@/lib/format";
 import { effectiveRelevance, firstOf, getJob } from "@/lib/jobs/queries";
-import { JobNotes, RelevanceOverride } from "./job-controls";
+import { EligibilityOverride, JobNotes, RelevanceOverride } from "./job-controls";
 
 export const metadata: Metadata = { title: "Job" };
 
@@ -28,6 +29,12 @@ const GROUPS: { kind: ChipKind; label: string }[] = [
   { kind: "other", label: "Other" },
 ];
 
+const SUBMITTED_VIA_TEXT: Record<string, string> = {
+  app_form: "Added by you through the form.",
+  ingest_webhook: "Arrived through the ingestion webhook.",
+  collector: "Collected from a job board.",
+};
+
 const sourceLabel = (s: string) => (isOneOf(JOB_SOURCES, s) ? SOURCE_LABELS[s] : s);
 
 async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
@@ -38,6 +45,7 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const application = firstOf(job.applications);
 
   const match = Array.isArray(job.job_matches) ? job.job_matches[0] : job.job_matches;
+  const eligibilityCheck = firstOf(job.job_eligibility);
   const chips = chipsFor(match, job.job_technologies);
   const company = Array.isArray(job.companies) ? job.companies[0] : job.companies;
   const link = job.apply_url ?? job.source_url;
@@ -70,7 +78,10 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
         )}
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0 space-y-2">
-            <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+              <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />
+              <EligibilityMark eligibility={asEligibility(job.effective_eligibility)} overridden={Boolean(job.eligibility_override)} />
+            </div>
             <h1 className="text-3xl leading-tight sm:text-4xl">{job.title}</h1>
             <p className="text-base">
               <span className="font-medium">{job.company_name}</span>
@@ -130,6 +141,35 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
             )}
           </section>
 
+          <section aria-labelledby="eligibility" className="space-y-3">
+            <h2 id="eligibility" className="text-xl">
+              Can you take it?
+            </h2>
+            {eligibilityCheck ? (
+              <>
+                <ul className="space-y-1 text-sm text-muted-foreground">
+                  {eligibilityCheck.reasons.map((r: string) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+                {job.eligibility_override && (
+                  <p className="text-sm text-muted-foreground">You set this job to &ldquo;{ELIGIBILITY_LABELS[asEligibility(job.eligibility_override) ?? "unclear"]}&rdquo;; the automatic check above is kept for reference.</p>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                Not checked yet.{" "}
+                <Link href="/settings#eligibility" className="text-foreground underline underline-offset-4">
+                  Say where you can work
+                </Link>{" "}
+                and every job is checked against it.
+              </p>
+            )}
+            {job.submitted_via === "app_form" && (
+              <p className="text-sm text-muted-foreground">You added this job yourself, so Discover always shows it.</p>
+            )}
+          </section>
+
           <section aria-labelledby="description" className="space-y-4">
             <h2 id="description" className="text-xl">
               Description
@@ -186,6 +226,11 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
           </section>
 
           <section className="space-y-3">
+            <h2 className="text-lg">Eligibility</h2>
+            <EligibilityOverride jobId={job.id} override={job.eligibility_override} />
+          </section>
+
+          <section className="space-y-3">
             <h2 className="text-lg">Notes</h2>
             <JobNotes jobId={job.id} notes={job.notes} />
           </section>
@@ -212,6 +257,7 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
             <p>
               Found via {sources.length ? sources.map(sourceLabel).join(", ") : sourceLabel(job.source)}.
             </p>
+            <p>{SUBMITTED_VIA_TEXT[job.submitted_via ?? ""] ?? "Added before JobFlow recorded how jobs arrive."}</p>
             <p>
               First seen {relativeDate(job.first_seen_at)}, last seen {relativeDate(job.last_seen_at)}.
             </p>

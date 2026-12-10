@@ -4,36 +4,95 @@ import { Pagination, PastLastPage, ResultSummary, SortSelect, ViewSwitch } from 
 import { EmptyState } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { requireOnboardedUser } from "@/lib/auth";
+import { isConfigured } from "@/lib/eligibility/classify";
+import { toEligibilityProfile } from "@/lib/eligibility/service";
 import { activeFilterCount, JOB_SORT_LABELS, JOB_SORTS, jobStateParams, parseJobListState, type JobFilters } from "@/lib/jobs/filters";
 import { jobFilterOptions, listJobs } from "@/lib/jobs/queries";
+import { listHref } from "@/lib/list-params";
+import { cn } from "@/lib/utils";
 import { JobFiltersForm } from "./job-filters";
 import { JobList } from "./job-list";
 import { JobTable } from "./job-table";
+
+type Params = Record<string, string | string[] | undefined>;
+
+/** Discover's views: the default matches, the review queue, everything. */
+function DiscoverTabs({ basePath, params, filters }: { basePath: string; params: Params; filters: JobFilters }) {
+  const keep = { q: params.q, sort: params.sort, view: params.view, per: params.per };
+  const current =
+    filters.show === "all" ? "all" : !filters.elig && !filters.relevance ? "matches" : !filters.elig && filters.relevance === "review" ? "review" : null;
+  const tabs = [
+    { key: "matches", label: "Matches", href: listHref(basePath, keep) },
+    { key: "review", label: "Review", href: listHref(basePath, keep, { relevance: "review" }) },
+    { key: "all", label: "Everything", href: listHref(basePath, keep, { show: "all" }) },
+  ];
+  return (
+    <nav aria-label="Discover views" className="flex gap-1 border-b border-border">
+      {tabs.map((t) => (
+        <Link
+          key={t.key}
+          href={t.href}
+          aria-current={current === t.key ? "page" : undefined}
+          className={cn(
+            "-mb-px border-b-2 px-3 py-2 text-sm",
+            current === t.key ? "border-brand font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
+          )}
+        >
+          {t.label}
+        </Link>
+      ))}
+    </nav>
+  );
+}
 
 /** Session-dependent part of a jobs page. Render inside <Suspense>. */
 export async function JobResults({
   searchParams,
   basePath,
   force,
+  discover,
 }: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+  searchParams: Promise<Params>;
   basePath: string;
   force?: Partial<JobFilters>;
+  /** Discover's default view: relevant jobs open to you, plus your own submissions. */
+  discover?: boolean;
 }) {
-  const { supabase, user } = await requireOnboardedUser();
+  const { supabase, user, profile } = await requireOnboardedUser();
   const parsed = parseJobListState(await searchParams);
   const state = { ...parsed, filters: { ...parsed.filters, ...force } };
-  const [{ jobs, page }, options] = await Promise.all([listJobs(supabase, user.id, state), jobFilterOptions(supabase, user.id)]);
+  const eligibilityConfigured = isConfigured(toEligibilityProfile(profile));
+  const [{ jobs, page }, options] = await Promise.all([
+    listJobs(supabase, user.id, state, { discover, eligibilityConfigured }),
+    jobFilterOptions(supabase, user.id),
+  ]);
 
   // URL params that reproduce this view, minus anything the page forces.
   const params = jobStateParams(state);
   for (const key of Object.keys(force ?? {})) delete params[key];
-  const keep = { sort: params.sort, view: params.view, per: params.per };
+  const keep = { sort: params.sort, view: params.view, per: params.per, show: params.show };
   const filtered = activeFilterCount(state.filters, force) > 0;
 
   return (
     <div className="space-y-6">
-      <JobFiltersForm filters={state.filters} action={basePath} hideStatus={Boolean(force?.status)} keep={keep} options={options} />
+      {discover && <DiscoverTabs basePath={basePath} params={params} filters={state.filters} />}
+      <JobFiltersForm
+        filters={state.filters}
+        action={basePath}
+        hideStatus={Boolean(force?.status)}
+        keep={keep}
+        options={options}
+        defaults={discover && state.filters.show !== "all" ? { relevance: "Relevant (default)", elig: eligibilityConfigured ? "Open to you (default)" : "Any" } : undefined}
+      />
+      {discover && !eligibilityConfigured && (
+        <p className="text-sm text-muted-foreground">
+          Every location is shown until you{" "}
+          <Link href="/settings#eligibility" className="text-foreground underline underline-offset-4">
+            say where you can work
+          </Link>
+          .
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground tabular" role="status">
@@ -66,6 +125,17 @@ export async function JobResults({
         <PastLastPage basePath={basePath} params={params} page={page} />
       ) : filtered ? (
         <EmptyState title="Nothing matches these filters">Try widening the search or clearing a filter.</EmptyState>
+      ) : discover && state.filters.show !== "all" ? (
+        <EmptyState
+          title="No matches yet"
+          action={
+            <Button variant="outline" render={<Link href={listHref(basePath, { show: "all" })} />}>
+              See everything
+            </Button>
+          }
+        >
+          Nothing relevant and open to you so far. Jobs you add yourself always appear here.
+        </EmptyState>
       ) : force?.status === "shortlisted" ? (
         <EmptyState title="No shortlisted jobs yet" action={<Button variant="outline" render={<Link href="/jobs" />}>Browse jobs</Button>}>
           Star a job in Discover to keep it here while you decide whether to apply.

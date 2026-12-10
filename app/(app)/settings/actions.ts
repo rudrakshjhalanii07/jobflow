@@ -4,7 +4,9 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { EMPLOYMENT_TYPES, SALARY_PERIODS, TECH_CATEGORIES, WORKPLACE_TYPES } from "@/lib/domain";
+import { EMPLOYMENT_TYPES, RELOCATION, SALARY_PERIODS, TECH_CATEGORIES, WORKPLACE_TYPES } from "@/lib/domain";
+import { countryName, parseCountry } from "@/lib/eligibility/geo";
+import { reclassifyAllJobs } from "@/lib/eligibility/service";
 import { matchSettingsSchema } from "@/lib/matching/classify";
 import { rematchAllJobs } from "@/lib/matching/service";
 
@@ -168,4 +170,68 @@ export async function saveMatchSettings(_prev: FormState, formData: FormData): P
   const { matched } = await rematchAllJobs(supabase, user.id);
   refresh();
   return { ok: true, message: `Thresholds saved. Re-matched ${matched} job${matched === 1 ? "" : "s"}.` };
+}
+
+const eligibilitySchema = z.object({
+  residence_country: z.preprocess(blank, z.string().regex(/^[A-Z]{2}$/).nullable()),
+  work_authorized_countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1, "Add at least one country").max(30),
+  needs_sponsorship_elsewhere: z.enum(["yes", "no"], { message: "Choose one" }).transform((v) => v === "yes"),
+  relocation: z.enum(RELOCATION, { message: "Choose one" }),
+});
+
+/**
+ * Save where the owner lives, may work and would move, then re-check every
+ * job against it. Only eligibility is recomputed; relevance is untouched.
+ */
+export async function saveEligibility(_prev: FormState, formData: FormData): Promise<FormState> {
+  const { supabase, user } = await requireUser();
+
+  const typed = splitList(formData.get("work_authorized_countries"));
+  const unknown = typed.filter((t) => !parseCountry(t));
+  if (unknown.length) {
+    return {
+      error: "Some fields need attention.",
+      fieldErrors: { work_authorized_countries: `Not a country JobFlow knows: ${unknown.join(", ")}` },
+    };
+  }
+  const parsed = eligibilitySchema.safeParse({
+    residence_country: formData.get("residence_country"),
+    work_authorized_countries: [...new Set(typed.map((t) => parseCountry(t)!))],
+    needs_sponsorship_elsewhere: formData.get("needs_sponsorship_elsewhere") ?? undefined,
+    relocation: formData.get("relocation") ?? undefined,
+  });
+  if (!parsed.success) {
+    return {
+      error: "Some fields need attention.",
+      fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])),
+    };
+  }
+
+  const { error } = await supabase.from("profiles").update(parsed.data).eq("id", user.id);
+  if (error) return { error: `Could not save: ${error.message}` };
+
+  const report = await reclassifyAllJobs(supabase, user.id);
+  await supabase.from("activity_log").insert({
+    user_id: user.id,
+    entity_type: "profile",
+    entity_id: user.id,
+    action: "profile.eligibility_updated",
+    details: {
+      countries: parsed.data.work_authorized_countries,
+      checked: report.processed,
+      changed: report.changed,
+      failed: report.failed,
+    },
+  });
+  refresh();
+
+  const v = report.verdicts;
+  const where = parsed.data.work_authorized_countries.map(countryName).join(", ");
+  return {
+    ok: true,
+    message: report.processed
+      ? `Saved (${where}). Checked ${report.processed} job${report.processed === 1 ? "" : "s"}: ${v.eligible} open, ${v.likely} likely, ${v.unclear} unclear, ${v.not_eligible} not open.`
+      : `Saved (${where}). New jobs are checked as they arrive.`,
+    ...(report.failed ? { error: `${report.failed} job(s) could not be checked; see the server log.` } : {}),
+  };
 }

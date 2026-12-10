@@ -4,7 +4,7 @@ import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireUser } from "@/lib/auth";
-import { RELEVANCE, TRIAGE_STATUSES } from "@/lib/domain";
+import { ELIGIBILITY, RELEVANCE, TRIAGE_STATUSES } from "@/lib/domain";
 import { ingestJob } from "@/lib/ingestion/ingest";
 import { canonicalizeJobUrl } from "@/lib/ingestion/normalize";
 
@@ -35,7 +35,7 @@ export async function createManualJob(_prev: ManualJobState, formData: FormData)
     ...values,
     source,
     metadata: { entered_via: "manual_form" },
-  });
+  }, { submittedVia: "app_form" });
 
   switch (outcome.status) {
     case "invalid":
@@ -104,6 +104,26 @@ export async function setRelevanceOverride(jobId: string, relevance: string | nu
   if (error) return { error: error.message };
   await logJobActivity(supabase, user.id, parsed.data.jobId, "job.relevance_override", {
     relevance: parsed.data.relevance,
+  });
+  refresh();
+  return { ok: true };
+}
+
+export async function setEligibilityOverride(jobId: string, eligibility: string | null) {
+  const { supabase, user } = await requireUser();
+  const parsed = z
+    .object({ jobId: id, eligibility: z.enum(ELIGIBILITY).nullable() })
+    .safeParse({ jobId, eligibility });
+  if (!parsed.success) return { error: "Invalid request" };
+
+  const { error } = await supabase
+    .from("jobs")
+    .update({ eligibility_override: parsed.data.eligibility })
+    .eq("id", parsed.data.jobId)
+    .eq("user_id", user.id);
+  if (error) return { error: error.message };
+  await logJobActivity(supabase, user.id, parsed.data.jobId, "job.eligibility_override", {
+    eligibility: parsed.data.eligibility,
   });
   refresh();
   return { ok: true };

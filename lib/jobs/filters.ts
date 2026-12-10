@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import {
+  ELIGIBILITY,
   EMPLOYMENT_TYPES,
   JOB_SOURCES,
   RELEVANCE,
@@ -41,6 +42,10 @@ const slug = z.string().regex(/^[a-z0-9][a-z0-9_.+#-]*$/).max(60);
 export const jobFiltersSchema = z.object({
   q: z.string().trim().max(200).optional().catch(undefined),
   relevance: z.enum(RELEVANCE).optional().catch(undefined),
+  /** Eligibility verdict (override applied); "unchecked" = not classified. */
+  elig: z.enum([...ELIGIBILITY, "unchecked"]).optional().catch(undefined),
+  /** "all" turns off Discover's default view (relevant and open to you). */
+  show: z.enum(["all"]).optional().catch(undefined),
   status: z.enum([...TRIAGE_STATUSES, "active", "all"]).optional().catch(undefined),
   source: z.enum(JOB_SOURCES).optional().catch(undefined),
   workplace: z.enum(WORKPLACE_TYPES).optional().catch(undefined),
@@ -68,6 +73,8 @@ export function parseJobListState(params: SearchParams): JobListState {
   const filters = jobFiltersSchema.parse({
     q: one(params, "q"),
     relevance: one(params, "relevance"),
+    elig: one(params, "elig"),
+    show: one(params, "show"),
     status: one(params, "status"),
     source: one(params, "source"),
     workplace: one(params, "workplace"),
@@ -101,6 +108,8 @@ export function jobStateParams(state: JobListState): Record<string, string | str
   return {
     q: f.q,
     relevance: f.relevance,
+    elig: f.elig,
+    show: f.show,
     status: f.status,
     source: f.source,
     workplace: f.workplace,
@@ -118,11 +127,39 @@ export function jobStateParams(state: JobListState): Record<string, string | str
   };
 }
 
-/** Which filters the user set (ignoring ones a page forces, like Shortlisted's status). */
+/** Which filters the user set (ignoring ones a page forces, like Shortlisted's status, and the view switch). */
 export function activeFilterCount(filters: JobFilters, forced: Partial<JobFilters> = {}): number {
   return Object.entries(filters).filter(
-    ([k, v]) => v !== undefined && !(Array.isArray(v) && v.length === 0) && !(k in forced),
+    ([k, v]) => k !== "show" && v !== undefined && !(Array.isArray(v) && v.length === 0) && !(k in forced),
   ).length;
+}
+
+/** Your own submissions: jobs added through the app's form. */
+export const MINE = "submitted_via.eq.app_form";
+/** The relevance Discover shows by default. */
+export const DEFAULT_RELEVANCE = "effective_relevance.in.(highly_relevant,relevant)";
+/** Open to you, or not checked yet (a failed check never hides a job). */
+export const OPEN_TO_YOU = "effective_eligibility.is.null,effective_eligibility.in.(eligible,likely)";
+
+/**
+ * Discover's default view, as one PostgREST `or` filter (null: no gate).
+ *
+ * - Automatically found jobs: highly relevant or relevant, and open to you
+ *   (eligible, likely, or not checked yet). Eligibility only counts once you
+ *   have set it up in Settings.
+ * - Jobs you submitted through the form are always shown: neither default
+ *   hides them.
+ * - A relevance or eligibility filter you pick replaces that part of the
+ *   default, and `show=all` turns the gate off.
+ */
+export function discoverGate(f: JobFilters, eligibilityConfigured: boolean): string | null {
+  if (f.show === "all") return null;
+  const relevance = f.relevance ? null : DEFAULT_RELEVANCE;
+  const eligibility = f.elig || !eligibilityConfigured ? null : `or(${OPEN_TO_YOU})`;
+  if (relevance && eligibility) return `${MINE},and(${relevance},${eligibility})`;
+  if (relevance) return `${MINE},${relevance}`;
+  if (eligibility) return `${MINE},${eligibility}`;
+  return null;
 }
 
 /** Start of the "posted within" window. A job's date is published_at, else when it was added. */

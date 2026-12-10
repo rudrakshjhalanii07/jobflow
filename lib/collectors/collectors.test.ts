@@ -213,10 +213,12 @@ describe("Lever", () => {
 });
 
 describe("adapterFor", () => {
-  it("knows Greenhouse and Lever only", () => {
+  it("knows Greenhouse, Lever, Ashby and HN only", () => {
     expect(adapterFor("greenhouse")?.type).toBe("greenhouse");
     expect(adapterFor("lever")?.type).toBe("lever");
-    expect(adapterFor("ashby")).toBeNull();
+    expect(adapterFor("ashby")?.type).toBe("ashby");
+    expect(adapterFor("hn")?.type).toBe("hn");
+    expect(adapterFor("remotive")).toBeNull();
     expect(adapterFor("toString")).toBeNull();
   });
 });

@@ -1,3 +1,4 @@
+import * as React from "react"
 import { Button as ButtonPrimitive } from "@base-ui/react/button"
 import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "cn"
@@ -45,12 +46,20 @@ function Button({
   size = "default",
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
+  const classes = cn(buttonVariants({ variant, size, className }))
+  // `render={<Link … />}` is a link styled as a button. Render the link itself
+  // so it keeps link semantics: Base UI would otherwise treat it as a native
+  // <button> (and warn) or give it role="button".
+  const { render, nativeButton, ...rest } = props
+  if (React.isValidElement<{ className?: string }>(render) && nativeButton === undefined) {
+    return React.cloneElement(render, {
+      ...(rest as React.HTMLAttributes<HTMLElement>),
+      "data-slot": "button",
+      className: cn(classes, render.props.className),
+    } as React.HTMLAttributes<HTMLElement>)
+  }
   return (
-    <ButtonPrimitive
-      data-slot="button"
-      className={cn(buttonVariants({ variant, size, className }))}
-      {...props}
-    />
+    <ButtonPrimitive data-slot="button" className={classes} {...props} />
   )
 }
 

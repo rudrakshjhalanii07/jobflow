@@ -194,6 +194,69 @@ can carry several origins. If it arrives with a description it lacked, it is
 filled in and re-matched. Unique-violation races fall back to "duplicate".
 Ingestion is safe to rerun.
 
+### Eligibility and provenance (Phase 1 of docs/ARCHITECTURE.md)
+
+Eligibility answers "could the owner actually take this job?", separately
+from relevance. Same style as matching: deterministic rules, readable reasons,
+a manual override, no AI and no paid service.
+
+- `lib/eligibility/geo.ts`: about 85 countries with names, aliases, major
+  cities and regions (EMEA, APAC, LATAM, EU, …), US states and Canadian
+  provinces. Upper-case codes (`US`, `UK`, `EU`) are matched case-sensitively,
+  so "join us" is never the US. Ambiguous names ("Georgia", "Cambridge") are
+  left out on purpose: an unknown place gives "unclear", not a wrong country.
+- `extract.ts`: structured fields first (Lever `country` and `workplaceType`,
+  Greenhouse `offices`, from the stored `raw` payload), then the location
+  field split into alternatives, then the posting text: "must be based in",
+  "… only", "authorized to work in", citizenship, clearance, and sponsorship
+  offered / refused (negated offers such as "cannot provide visa sponsorship"
+  count as refusals).
+- `classify.ts` (rules in docs/ARCHITECTURE.md): each location alternative
+  gets a verdict and the best one wins; text requirements then cap it
+  (citizenship always; location and authorization only for remote roles, since
+  for on-site roles they describe the location itself). Output: eligible /
+  likely / unclear / not eligible, with reasons. Remote with no stated scope is
+  "unclear". No time-zone rule exists until the owner configures one.
+- Profile fields: `residence_country`, `work_authorized_countries`,
+  `needs_sponsorship_elsewhere`, `relocation`. Until countries are set the
+  classifier is off and nothing is hidden for its location. Unknown
+  sponsorship is read as "needs sponsorship".
+- Storage: `job_eligibility` (one row per job: verdict, reasons, signals,
+  `ELIGIBILITY_RULE_VERSION`) and `jobs.eligibility`; `jobs.eligibility_override`
+  wins through the generated `jobs.effective_eligibility`. Classifying never
+  touches relevance or the override. An identical result is not rewritten; a
+  changed verdict is logged to `activity_log` (`job.eligibility_changed`, with
+  the old value), so reruns keep history and never duplicate.
+- When it runs: on ingestion (form, webhook, collector), when a re-seen job
+  gains a description, when the owner saves "Where you can work" in Settings
+  (re-checks every job), and from `pnpm backfill:eligibility`.
+
+Provenance, so test data and real submissions are never told apart by
+guesswork (such as a missing location):
+
+- Jobs: `jobs.submitted_via` is set by the server on every insert:
+  `app_form` (the add-job form), `ingest_webhook` (`/api/ingest`),
+  `collector` (`/api/collect`). `IngestOptions.submittedVia` is required, so
+  no caller can leave it out. Rows created before this column (and rows
+  inserted directly, as some e2e tests do) stay NULL: unknown, not inferred.
+- Accounts: `profiles.is_test_account` is set by the database from the auth
+  email (`@example.test`, RFC 2606 reserved, the same rule `e2e/env.ts`
+  enforces). A trigger fills it on insert and rejects changes from clients.
+  RLS already keeps each account's jobs to itself, so test jobs never reach
+  the owner's dashboard; the flag is what separates them in reports.
+
+Discover's default view (`discoverGate` in `lib/jobs/filters.ts`, unit-tested):
+
+- Automatically found jobs: highly relevant or relevant, and eligible or
+  likely (or not checked yet, so a failed check never hides a job).
+- Jobs the owner submitted through the form (`submitted_via = app_form`) are
+  always shown, whatever their relevance or eligibility.
+- Tabs: Matches (default), Review (`relevance=review`), Everything
+  (`show=all`). A relevance or eligibility filter you pick replaces that part
+  of the default. Shortlisted shows everything you starred, ungated. Overview
+  counts use the same rule and say how many relevant jobs are hidden as not
+  open or unclear.
+
 ### Applications pipeline (M2)
 
 - **Created only on purpose.** The single path is `createApplication`, a form
@@ -305,6 +368,7 @@ recorded in the remote `supabase_migrations.schema_migrations` table.
 | job_sightings | Every time a job is seen, from any source |
 | job_technologies | Technologies detected in a job (mentions, in title, optional) |
 | job_matches | Match outcome (replaces AI "job_scores") |
+| job_eligibility | Eligibility verdict per job: reasons, signals, rule version (Phase 1) |
 | application_statuses | Per-user pipeline stages: 8 defaults (`system_key`) + custom; label, position, `is_closed` (M2) |
 | applications | Created only by explicit action; one per job; `status_id` → own status; derived `next_interview_at` / `next_follow_up_at` |
 | follow_up_reminders | Application interview and follow-up dates (M2); general reminders in M4 |
@@ -336,6 +400,71 @@ Schema changes in `20261209140000_applications_pipeline.sql` (M2):
   every old status value; 57 checks (mapping, atomicity on failure, RLS and
   cross-user isolation, cascades, triggers). Applied with `supabase db push`.
 
+Schema changes in `20261209230000_eligibility.sql` (Phase 1, applied
+2026-12-09 after a verified local backup and the owner's confirmation):
+
+- Adds `profiles.residence_country`, `work_authorized_countries`,
+  `needs_sponsorship_elsewhere`, `relocation`, `is_test_account` (+ the
+  `profiles_test_account_flag` trigger); `jobs.submitted_via`,
+  `eligibility`, `eligibility_override`, generated `effective_eligibility`
+  (+ index); new table `job_eligibility` with owner-only RLS and a composite
+  FK `(job_id, user_id) → jobs`.
+- Deletes nothing. The only existing rows it changes are `@example.test`
+  profiles (`is_test_account = true`, so `updated_at` moves). Existing jobs
+  keep every value; their provenance and eligibility start NULL.
+- Verified on a disposable Postgres (PGlite) whose column and policy
+  fingerprints matched the live project (209 columns, 56 policies), seeded
+  with owner and test data: 26 checks, including unchanged contents of jobs,
+  applications, statuses, reminders, activity, matches and companies; every
+  existing policy unchanged and only the four `job_eligibility` policies
+  added; a failure late in the file rolls back completely; clients cannot
+  change `is_test_account`; verdicts can't be read across users or attached
+  to another user's job; one verdict per job.
+- Checked on live after applying:
+  - all 56 existing policies and 16 triggers are unchanged, and the 4 new
+    `job_eligibility` policies are on with RLS;
+  - jobs (existing columns), applications, statuses, activity and matches
+    are identical to the backup, and no job has a value in the new columns;
+  - the owner's profile is byte-identical;
+  - the 4 test profiles differ only in `updated_at`, and they are the only
+    profiles flagged as test accounts;
+  - the security advisors show nothing new.
+- `apply_migration` (Supabase MCP) records a migration under the current
+  clock time, not the file's version. The history row was renamed to
+  `20261209230000` so that it matches the file and `supabase db push` won't
+  apply it again. Check `list_migrations` after every apply made that way.
+
+### Backups and recovery
+
+The Supabase free plan keeps no backups, so before each live migration take a
+local one. The pre-Phase 1 backup (2026-12-09) is in
+`~/Backups/jobflow/2026-12-09-pre-eligibility/` on the owner's machine:
+outside every Git repository, readable only by that macOS user, never
+committed. Its `README.md` is the full recovery procedure.
+
+- **Contents:** every row of the 15 app tables (JSON, read through the Data
+  API); a minimal list of accounts (id, email and dates only, with no
+  password hashes, tokens or Vault values); the full `public` catalog
+  (columns, constraints, indexes, RLS flags, policies, functions, triggers and
+  grants); the migrations as applied; the cron job, the Vault secret names
+  and the extensions; and an undo script for the eligibility migration.
+- **Verified:**
+  - row counts equal live;
+  - restored into a disposable Postgres, every table's content checksum
+    equals live;
+  - all nine schema fingerprints equal live;
+  - migration followed by the undo gives back exactly the backed-up schema
+    and data;
+  - the generated restore SQL restores everything and adds nothing on a
+    second run.
+- **Recovery:**
+  - A failed migration needs nothing, because it is one transaction.
+  - To reverse it, run `undo/undo_20261209230000_eligibility.sql` in the SQL
+    Editor, then revert the app code.
+  - For lost rows, run `node tools/make-restore-sql.mjs . restore.sql
+    [tables…]` and run the output. It only adds missing rows and never
+    overwrites.
+
 To change the schema, add a new migration file and apply it (Supabase CLI:
 `supabase link --project-ref <your-project-ref> && supabase db push`), then
 regenerate types into `lib/supabase/database.types.ts`
@@ -351,7 +480,16 @@ pnpm test                    # unit tests (matching, dedup, inference)
 pnpm typecheck && pnpm lint
 pnpm build && pnpm start
 pnpm build && pnpm test:e2e  # browser tests (see below)
+pnpm backfill:eligibility    # dry run: what the eligibility check would write
+pnpm backfill:eligibility --write
 ```
+
+`backfill:eligibility` runs the app's own TypeScript with plain Node (type
+stripping, plus `scripts/ts-hooks.mjs` for `@/` imports and `server-only`),
+so it needs no extra tooling. It needs `NEXT_PUBLIC_SUPABASE_URL` and
+`SUPABASE_SECRET_KEY` from `.env.local`. It reports real and test accounts
+separately, never writes to test accounts, skips accounts that haven't set up
+eligibility, and is safe to rerun.
 
 ### Browser tests
 
@@ -368,7 +506,8 @@ E2E_B_PASSWORD=...
 ```
 
 `e2e/global-setup.ts` signs in as each test user and deletes that user's own
-jobs, companies and custom statuses, and resets default status names (RLS
+jobs, companies and custom statuses, resets default status names and clears
+the eligibility answers (RLS
 applies, and `env.ts` refuses any non-`@example.test` account), so runs are
 repeatable and can't touch a real account. In a sandboxed shell, Node needs
 `NODE_USE_ENV_PROXY=1` to reach Supabase and Chrome may need to run outside
@@ -438,7 +577,129 @@ Remaining / follow-ups (not in M2 scope):
 
 ### Milestone 3: Automation (in progress)
 
-Plan, in order:
+**Superseded:** the approved plan from here on is automated discovery, in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (eligibility, board lifecycle +
+Ashby, HN discovery, Gmail alerts, contacts). The original list below is kept
+for history; steps 1 and 2 are done.
+
+#### Automated discovery, Phases 2 and 3: boards and discovery (live 2026-12-10; deploy pending)
+
+Built:
+
+- **Ashby adapter** (`lib/collectors/ashby.ts`): public posting API, listed
+  postings only, locations (primary + secondary), workplace type,
+  compensation.
+- **HN source** (`lib/collectors/hn.ts`, `lib/discovery/hn.ts`): the latest
+  "Who is hiring?" thread and 31 days of YC job stories via the Algolia API.
+  Each post is a job (`source = 'hn'`, the HN post as listing, the ATS or
+  careers link as apply URL) and a company lead (site, ATS links, author and
+  emails written in the post, never contacted).
+- **Resolver** (`lib/discovery/resolve.ts`): ATS links in the company's post
+  → the company's own site (homepage → careers page → Greenhouse, Lever or
+  Ashby link/embed; robots.txt respected, ≤4 pages per company) → slug
+  guesses, only when nothing pointed at a board.
+- **Verification and activation** (`lib/discovery/verify.ts`), exactly the
+  owner's policy: active needs live postings + two identity signals (own
+  site or own post, AND board name/slug matches) + one posting both relevant
+  and open; one signal → review (only with such a posting); verified but
+  nothing relevant and open → dormant; else not stored.
+- **Screening before storing** (`lib/discovery/screen.ts`): relevance and
+  eligibility come from their own classifiers and are reported separately;
+  a posting is left out of `jobs` only if irrelevant or not eligible, and is
+  then recorded in `screened_postings` with a key of the rules and profile
+  used, so it is re-screened when either changes.
+- **Collector**: due + active sources only; leads stored; adaptive cadence
+  (2 h with a relevant open posting, 6 h if one in the last week, else
+  daily); discovered boards go dormant after 30 days without one.
+- `POST /api/discover` (daily pg_cron), `pnpm discover` (dry run by default),
+  Sources page (review queue: approve / reject; pause / resume).
+- **Relevance rule v2**: the title gates relevance. Non-engineering roles are
+  irrelevant whatever the stack; titles naming no role are at most Review.
+  Found by the first real dry run (sales and product roles at TypeScript
+  companies came out "relevant").
+- Tests: 34 new unit tests (discovery, Ashby, cadence, screening, title
+  gate); migration replayed on PGlite with 39 checks.
+
+First real dry run (2026-12-10, owner profile, nothing written): 197 HN posts
+→ 195 companies → 43 with a supported board (24 from the post, 14 from the
+careers page, 5 by slug) → 2 active, 6 review, 35 dormant. Relevant and open
+to the owner: 6 HN posts, 5 postings on active boards, 22 on boards in
+review. 152 companies had no board: 100 use another ATS or their own page,
+45 posts had no link, 7 sites unreadable.
+
+Applied 2026-12-10 with the owner's approval, after a verified local backup
+(`~/Backups/jobflow/2026-12-10-pre-discovery/`: 16 tables + auth users,
+checksums and nine schema fingerprints equal live, migrate + undo restores
+both exactly; `undo/undo_20261210120000_discovery.sql`). Checked on live:
+every existing table's checksum unchanged (source_configs' old columns
+included), the 4 test boards `active`, 68 policies, RLS on the new tables,
+both cron jobs, no new security advisor findings. History row renamed to
+`20261210120000`; types updated (relationships added by hand, columns equal
+the generator's output).
+
+First real run (`pnpm discover --write`, owner only): 197 HN posts → 84 jobs
+stored, 112 screened out; 195 companies → 43 boards (2 active, 6 review, 35
+dormant); the active boards added 9 jobs and screened out 22. Discover's
+default view: 11 jobs, all relevant and open to the owner. A second run
+added nothing. Test accounts untouched (127 jobs, 4 boards, no leads or
+screened rows).
+
+Still to do: deploy. Until then the deployed collector (old code: Greenhouse
+and Lever only, no screening, reads `enabled`) collects Distru without
+screening, and the daily `/api/discover` call gets a 404.
+
+#### Automated discovery, Phase 1: eligibility (live, 2026-12-09; backfill pending)
+
+Owner decisions (2026-12-09), recorded for the later phases too:
+
+- Screened-out postings (Phase 2): no job row; a lightweight "seen" record
+  with source id, canonical URL, company, title, first seen and screening
+  reason, used for dedup. Re-evaluated when the profile, technologies,
+  location preferences or rules change. Screening history is never discarded.
+- Automatic source activation (Phase 3): one relevant and location-eligible
+  live posting is enough, provided the ATS board or careers page is verified,
+  the company identity is confirmed and the board returns valid live
+  postings. Uncertain identity, ownership or eligibility → Suggested/Review.
+- Contacts (Phase 5): free public information only, in this order: recruiters
+  and hiring managers named in postings; founders, CTOs and engineering
+  managers on official company sites; public professional profiles and
+  GitHub; published business emails. Pattern-guessed emails are stored as
+  unverified leads and never shown as verified. No paid enrichment without
+  approval.
+- Discover: jobs the owner submits (form, pasted URL, LinkedIn URL) are always
+  shown; automatic ones follow relevance and eligibility. Default view:
+  Highly relevant and Relevant; Review in its own tab; Irrelevant never by
+  default. No time-zone rule until the owner sets one.
+- Test data: told apart by provenance (`is_test_account`, `submitted_via`),
+  never by missing fields. It stays in place, isolated in the test accounts,
+  and is left out of the owner's dashboard, analytics and backfill figures
+  until a cleanup is explicitly approved.
+- Live database changes need the owner's approval per phase: final migration
+  and impact first, a verified backup, then explicit confirmation.
+
+Done:
+
+- [x] Classifier (`lib/eligibility/`), 18 unit tests on places, text and rules.
+- [x] Provenance on every ingest path; `is_test_account`.
+- [x] Settings → "Where you can work" (saves and re-checks every job).
+- [x] Discover default view, tabs and eligibility filter; eligibility on job
+      cards, the table and the job page, with reasons and an override;
+      Overview counts and hidden-job links. 5 unit tests on the view rule.
+- [x] Backfill script, dry run by default, real and test accounts reported
+      apart.
+- [x] Migration verified on a replay of the live schema (see Database).
+- [x] e2e: `eligibility.spec.ts`; the pagination test now opts out of the
+      default view (`show=all`), since its rows are inserted directly.
+- [x] Local backup taken and verified (see Database → Backups and recovery);
+      migration applied to live 2026-12-09 and checked; types regenerated.
+
+Waiting for the owner:
+
+- [ ] Owner enters eligibility in Settings; backfill run and reported.
+- [ ] e2e and screenshots against the migrated database.
+- [ ] Cleanup of test-account data (only when approved).
+
+Original plan:
 
 1. Deploy to Vercel from GitHub, with the authenticated ingest endpoint.
 2. Greenhouse and Lever adapters behind one `SourceAdapter` interface,
@@ -488,6 +749,11 @@ roles land in Irrelevant).
   200 (streamed after the shell; no data is rendered).
 - Supabase security advisor: "leaked password protection" is off (an Auth
   setting in the dashboard). Everything else is clean.
+- Eligibility knows about 85 countries and their main tech cities; a place
+  outside that list gives "unclear" rather than a guess. Remote postings that
+  don't say where remote applies are "unclear" too, and so hidden by default.
+- Jobs created before provenance was recorded have `submitted_via = NULL`
+  ("unknown") and follow the automatic rules in Discover.
 - LinkedIn: only links and titles from alert emails or pasted URLs. JobFlow
   will not fetch LinkedIn pages (their terms and robots.txt forbid it); paste
   the description yourself.

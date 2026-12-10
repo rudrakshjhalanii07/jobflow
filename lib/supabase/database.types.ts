@@ -230,6 +230,72 @@ export type Database = {
         }
         Relationships: []
       }
+      company_leads: {
+        Row: {
+          attempts: number
+          ats_keys: string[]
+          board_keys: string[]
+          contacts: NonNullable<Json>
+          created_at: string
+          domain: string | null
+          evidence: NonNullable<Json>
+          first_seen_at: string
+          id: string
+          last_checked_at: string | null
+          last_seen_at: string
+          name: string
+          next_check_at: string | null
+          normalized_name: string
+          resolution: Json | null
+          status: string
+          updated_at: string
+          user_id: string
+          website: string | null
+        }
+        Insert: {
+          attempts?: number
+          ats_keys?: string[]
+          board_keys?: string[]
+          contacts?: NonNullable<Json>
+          created_at?: string
+          domain?: string | null
+          evidence?: NonNullable<Json>
+          first_seen_at?: string
+          id?: string
+          last_checked_at?: string | null
+          last_seen_at?: string
+          name: string
+          next_check_at?: string | null
+          normalized_name: string
+          resolution?: Json | null
+          status?: string
+          updated_at?: string
+          user_id: string
+          website?: string | null
+        }
+        Update: {
+          attempts?: number
+          ats_keys?: string[]
+          board_keys?: string[]
+          contacts?: NonNullable<Json>
+          created_at?: string
+          domain?: string | null
+          evidence?: NonNullable<Json>
+          first_seen_at?: string
+          id?: string
+          last_checked_at?: string | null
+          last_seen_at?: string
+          name?: string
+          next_check_at?: string | null
+          normalized_name?: string
+          resolution?: Json | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+          website?: string | null
+        }
+        Relationships: []
+      }
       contacts: {
         Row: {
           company_id: string | null
@@ -356,6 +422,44 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "outreach"
             referencedColumns: ["id"]
+          },
+        ]
+      }
+      job_eligibility: {
+        Row: {
+          computed_at: string
+          job_id: string
+          reasons: string[]
+          rule_version: number
+          signals: NonNullable<Json>
+          user_id: string
+          verdict: string
+        }
+        Insert: {
+          computed_at?: string
+          job_id: string
+          reasons?: string[]
+          rule_version: number
+          signals?: NonNullable<Json>
+          user_id: string
+          verdict: string
+        }
+        Update: {
+          computed_at?: string
+          job_id?: string
+          reasons?: string[]
+          rule_version?: number
+          signals?: NonNullable<Json>
+          user_id?: string
+          verdict?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "job_eligibility_job_id_user_id_fkey"
+            columns: ["job_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "jobs"
+            referencedColumns: ["id", "user_id"]
           },
         ]
       }
@@ -508,7 +612,10 @@ export type Database = {
           created_at: string
           description: string | null
           description_html: string | null
+          effective_eligibility: string | null
           effective_relevance: string | null
+          eligibility: string | null
+          eligibility_override: string | null
           employment_type: string | null
           experience_max: number | null
           experience_min: number | null
@@ -532,6 +639,7 @@ export type Database = {
           source: string
           source_metadata: NonNullable<Json>
           source_url: string | null
+          submitted_via: string | null
           title: string
           triage_status: string
           updated_at: string
@@ -547,7 +655,10 @@ export type Database = {
           created_at?: string
           description?: string | null
           description_html?: string | null
+          effective_eligibility?: never
           effective_relevance?: never
+          eligibility?: string | null
+          eligibility_override?: string | null
           employment_type?: string | null
           experience_max?: number | null
           experience_min?: number | null
@@ -571,6 +682,7 @@ export type Database = {
           source: string
           source_metadata?: NonNullable<Json>
           source_url?: string | null
+          submitted_via?: string | null
           title: string
           triage_status?: string
           updated_at?: string
@@ -586,7 +698,10 @@ export type Database = {
           created_at?: string
           description?: string | null
           description_html?: string | null
+          effective_eligibility?: never
           effective_relevance?: never
+          eligibility?: string | null
+          eligibility_override?: string | null
           employment_type?: string | null
           experience_max?: number | null
           experience_min?: number | null
@@ -610,6 +725,7 @@ export type Database = {
           source?: string
           source_metadata?: NonNullable<Json>
           source_url?: string | null
+          submitted_via?: string | null
           title?: string
           triage_status?: string
           updated_at?: string
@@ -750,12 +866,16 @@ export type Database = {
           github_url: string | null
           headline: string | null
           id: string
+          is_test_account: boolean
           linkedin_url: string | null
           location: string | null
           match_settings: NonNullable<Json>
+          needs_sponsorship_elsewhere: boolean | null
           onboarded_at: string | null
           portfolio_url: string | null
           preferred_locations: string[]
+          relocation: string | null
+          residence_country: string | null
           salary_currency: string | null
           salary_min: number | null
           salary_period: string | null
@@ -763,6 +883,7 @@ export type Database = {
           target_roles: string[]
           timezone: string | null
           updated_at: string
+          work_authorized_countries: string[]
           workplace_types: string[]
           years_experience: number | null
         }
@@ -774,12 +895,16 @@ export type Database = {
           github_url?: string | null
           headline?: string | null
           id: string
+          is_test_account?: boolean
           linkedin_url?: string | null
           location?: string | null
           match_settings?: NonNullable<Json>
+          needs_sponsorship_elsewhere?: boolean | null
           onboarded_at?: string | null
           portfolio_url?: string | null
           preferred_locations?: string[]
+          relocation?: string | null
+          residence_country?: string | null
           salary_currency?: string | null
           salary_min?: number | null
           salary_period?: string | null
@@ -787,6 +912,7 @@ export type Database = {
           target_roles?: string[]
           timezone?: string | null
           updated_at?: string
+          work_authorized_countries?: string[]
           workplace_types?: string[]
           years_experience?: number | null
         }
@@ -798,12 +924,16 @@ export type Database = {
           github_url?: string | null
           headline?: string | null
           id?: string
+          is_test_account?: boolean
           linkedin_url?: string | null
           location?: string | null
           match_settings?: NonNullable<Json>
+          needs_sponsorship_elsewhere?: boolean | null
           onboarded_at?: string | null
           portfolio_url?: string | null
           preferred_locations?: string[]
+          relocation?: string | null
+          residence_country?: string | null
           salary_currency?: string | null
           salary_min?: number | null
           salary_period?: string | null
@@ -811,13 +941,88 @@ export type Database = {
           target_roles?: string[]
           timezone?: string | null
           updated_at?: string
+          work_authorized_countries?: string[]
           workplace_types?: string[]
           years_experience?: number | null
         }
         Relationships: []
       }
+      screened_postings: {
+        Row: {
+          canonical_url: string | null
+          company_name: string
+          eligibility: string | null
+          external_id: string
+          first_seen_at: string
+          id: string
+          last_seen_at: string
+          location: string | null
+          reasons: string[]
+          relevance: string | null
+          screen_key: string
+          screened_at: string
+          source: string
+          source_config_id: string | null
+          title: string
+          user_id: string
+        }
+        Insert: {
+          canonical_url?: string | null
+          company_name: string
+          eligibility?: string | null
+          external_id: string
+          first_seen_at?: string
+          id?: string
+          last_seen_at?: string
+          location?: string | null
+          reasons?: string[]
+          relevance?: string | null
+          screen_key: string
+          screened_at?: string
+          source: string
+          source_config_id?: string | null
+          title: string
+          user_id: string
+        }
+        Update: {
+          canonical_url?: string | null
+          company_name?: string
+          eligibility?: string | null
+          external_id?: string
+          first_seen_at?: string
+          id?: string
+          last_seen_at?: string
+          location?: string | null
+          reasons?: string[]
+          relevance?: string | null
+          screen_key?: string
+          screened_at?: string
+          source?: string
+          source_config_id?: string | null
+          title?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "screened_postings_source_config_id_fkey"
+            columns: ["source_config_id"]
+            isOneToOne: false
+            referencedRelation: "source_configs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       source_configs: {
         Row: {
+          board_key: string | null
+          company_id: string | null
+          confidence: string | null
+          discovered_via: Json | null
+          last_yield_at: string | null
+          next_run_at: string | null
+          stats: NonNullable<Json>
+          status: string
+          verified_at: string | null
           config: NonNullable<Json>
           created_at: string
           enabled: boolean
@@ -830,6 +1035,15 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          board_key?: string | null
+          company_id?: string | null
+          confidence?: string | null
+          discovered_via?: Json | null
+          last_yield_at?: string | null
+          next_run_at?: string | null
+          stats?: NonNullable<Json>
+          status?: string
+          verified_at?: string | null
           config?: NonNullable<Json>
           created_at?: string
           enabled?: boolean
@@ -842,6 +1056,15 @@ export type Database = {
           user_id: string
         }
         Update: {
+          board_key?: string | null
+          company_id?: string | null
+          confidence?: string | null
+          discovered_via?: Json | null
+          last_yield_at?: string | null
+          next_run_at?: string | null
+          stats?: NonNullable<Json>
+          status?: string
+          verified_at?: string | null
           config?: NonNullable<Json>
           created_at?: string
           enabled?: boolean
@@ -853,7 +1076,15 @@ export type Database = {
           updated_at?: string
           user_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "source_configs_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       source_runs: {
         Row: {

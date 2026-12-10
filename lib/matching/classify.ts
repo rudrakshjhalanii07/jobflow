@@ -49,6 +49,31 @@ const ROLE_TITLE =
   /\b(developer|engineer|engineering|full[\s-]?stack|front[\s-]?end|back[\s-]?end|mobile|software|programmer|sde|swe|web)\b/i;
 
 /**
+ * The title says what the job is; technologies in the text only say what the
+ * company uses. A sales or product role at a TypeScript shop names TypeScript
+ * too, so the title gates relevance:
+ * - a title naming an engineering role: technologies decide, as before;
+ * - a title naming another kind of role (sales, product, design, analysis,
+ *   operations…): irrelevant, whatever the stack;
+ * - a title naming no role ("Open roles", "Founding team"): at most Review.
+ */
+export const ENGINEERING_TITLE =
+  /\b(developers?|devs?|engineers?|engineering|full[\s-]?stack|front[\s-]?end|back[\s-]?end|software|programmers?|sde|swe|web|mobile|android|ios|devops|sre|architect|cto|tech(nical)? lead|coder|hacker)\b/i;
+export const OTHER_ROLE_TITLE =
+  /\b(sales|account (executive|manager|director)|sdr|bdr|business development|customer success|customer support|support (specialist|agent|representative|associate)|marketing|marketer|recruit(er|ing)|talent|people (partner|operations|ops)|human resources|hr|finance|financial|accountant|accounting|controller|bookkeep\w*|legal|counsel|lawyer|paralegal|compliance|office manager|executive assistant|chief of staff|product manager|program manager|project manager|product owner|head of product|vp,? (of )?product|product lead|designer|ux researcher|researcher|analyst|copywriter|writer|content|community|partnerships?|strategy|operations|specialist|investor|underwriter|actuary|nurse|physician|clinician|technician|scientist)\b/i;
+/** Titles that name no particular role: multi-role posts, "join us". */
+const GENERIC_TITLE = /\b(open roles?|multiple roles|various roles|several roles|roles|positions|we'?re hiring|hiring|join (us|the team))\b/i;
+
+export type TitleKind = "engineering" | "other" | "generic" | "unknown";
+export function titleKind(title: string): TitleKind {
+  if (!title.trim()) return "generic";
+  if (ENGINEERING_TITLE.test(title)) return "engineering";
+  if (OTHER_ROLE_TITLE.test(title)) return "other";
+  if (GENERIC_TITLE.test(title)) return "generic";
+  return "unknown";
+}
+
+/**
  * The dictionary used for one profile: built-in technologies, plus the
  * user's custom aliases for them, plus custom technologies.
  */
@@ -138,6 +163,15 @@ export function classify(
     if (settings.excludedPolicy === "cap_review") relevance = atMost(relevance, "review");
     if (settings.excludedPolicy === "irrelevant") relevance = "irrelevant";
     if (before !== relevance) reasons.push(`Requires excluded technology: ${names(excludedHits)}`);
+  }
+
+  const kind = titleKind(input.title);
+  if (kind === "other" && relevance !== "irrelevant") {
+    relevance = "irrelevant";
+    reasons.unshift(`Not an engineering role: "${input.title.trim().slice(0, 80)}"`);
+  } else if (kind === "unknown" && (relevance === "highly_relevant" || relevance === "relevant")) {
+    relevance = "review";
+    reasons.unshift("The title does not name an engineering role");
   }
 
   if (thin && relevance !== "review") reasons.push("Description is short; detection may be incomplete");

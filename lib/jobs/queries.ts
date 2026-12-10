@@ -4,7 +4,7 @@ import { RELEVANCE, type Relevance } from "@/lib/domain";
 import { pageInfo, pageRange, searchTerm } from "@/lib/list-params";
 import { techLabel } from "@/lib/matching/dictionary";
 import type { ServerSupabase } from "@/lib/supabase/server";
-import { postedSince, type JobListState } from "./filters";
+import { DEFAULT_RELEVANCE, discoverGate, MINE, OPEN_TO_YOU, postedSince, type JobListState } from "./filters";
 
 export { jobFiltersSchema, parseJobFilters, type JobFilters } from "./filters";
 
@@ -14,14 +14,22 @@ export { jobFiltersSchema, parseJobFilters, type JobFilters } from "./filters";
 export const RANGE_NOT_SATISFIABLE = "PGRST103";
 
 const LIST_COLUMNS =
-  "id, title, company_name, company_id, location, workplace_type, employment_type, experience_min, experience_max, salary_min, salary_max, salary_currency, salary_period, published_at, created_at, source, apply_url, source_url, relevance, relevance_override, effective_relevance, triage_status, job_matches(matched_core, matched_secondary, matched_learning, missing, excluded_hits), job_technologies(tech_slug, optional), applications!applications_job_id_fkey(id, application_statuses(label, is_closed))";
+  "id, title, company_name, company_id, location, workplace_type, employment_type, experience_min, experience_max, salary_min, salary_max, salary_currency, salary_period, published_at, created_at, source, apply_url, source_url, relevance, relevance_override, effective_relevance, eligibility, eligibility_override, effective_eligibility, submitted_via, triage_status, job_eligibility(reasons), job_matches(matched_core, matched_secondary, matched_learning, missing, excluded_hits), job_technologies(tech_slug, optional), applications!applications_job_id_fkey(id, application_statuses(label, is_closed))";
+
+export type ListOptions = {
+  /** Apply Discover's default view (see `discoverGate`). Off for Shortlisted. */
+  discover?: boolean;
+  /** Has the owner set up eligibility? Until then it is not filtered on. */
+  eligibilityConfigured?: boolean;
+};
 
 /**
  * One page of jobs for the list and table views. Every filter, the sort and
  * the page are applied in the database, so both views show the same rows.
  */
-export async function listJobs(supabase: ServerSupabase, userId: string, state: JobListState) {
+export async function listJobs(supabase: ServerSupabase, userId: string, state: JobListState, options: ListOptions = {}) {
   const { filters: f, sort, paging } = state;
+  const gate = options.discover ? discoverGate(f, options.eligibilityConfigured ?? false) : null;
   const tech = f.tech ?? [];
   // One inner-joined alias per technology: a job must mention all of them.
   const techEmbeds = tech.map((_, i) => `, t${i}:job_technologies!inner(tech_slug)`).join("");
@@ -42,6 +50,10 @@ export async function listJobs(supabase: ServerSupabase, userId: string, state: 
 
     // effective_relevance = coalesce(override, computed): the override wins.
     if (f.relevance) query = query.eq("effective_relevance", f.relevance);
+    // effective_eligibility = coalesce(override, computed), like relevance.
+    if (f.elig === "unchecked") query = query.is("effective_eligibility", null);
+    else if (f.elig) query = query.eq("effective_eligibility", f.elig);
+    if (gate) query = query.or(gate);
     if (f.source) query = query.eq("source", f.source);
     if (f.workplace) query = query.eq("workplace_type", f.workplace);
     if (f.employment) query = query.eq("employment_type", f.employment);
@@ -126,7 +138,7 @@ export async function getJob(supabase: ServerSupabase, userId: string, id: strin
   const { data, error } = await supabase
     .from("jobs")
     .select(
-      "*, job_matches(*), job_technologies(tech_slug, mentions, in_title, optional), job_sightings(source, url, seen_at), companies(id, name, website, industry, employee_range, funding_stage, location), applications!applications_job_id_fkey(id, applied_at, created_at, application_statuses(label, is_closed))",
+      "*, job_matches(*), job_eligibility(verdict, reasons, rule_version, computed_at), job_technologies(tech_slug, mentions, in_title, optional), job_sightings(source, url, seen_at), companies(id, name, website, industry, employee_range, funding_stage, location), applications!applications_job_id_fkey(id, applied_at, created_at, application_statuses(label, is_closed))",
     )
     .eq("user_id", userId)
     .eq("id", id)
@@ -147,7 +159,7 @@ export function firstOf<T>(v: T | T[] | null | undefined): T | null {
   return Array.isArray(v) ? (v[0] ?? null) : (v ?? null);
 }
 
-export async function getOverview(supabase: ServerSupabase, userId: string) {
+export async function getOverview(supabase: ServerSupabase, userId: string, eligibilityConfigured: boolean) {
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
   const weekAgo = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -157,7 +169,14 @@ export async function getOverview(supabase: ServerSupabase, userId: string) {
     return r.count ?? 0;
   });
   const base = () => supabase.from("jobs").select("id", { count: "exact", head: true }).eq("user_id", userId);
-  const byRelevance = (r: Relevance) => count((q) => q.eq("effective_relevance", r).neq("triage_status", "ignored"));
+  // Same rule as Discover: open to you (or not checked), or submitted by you.
+  const openToYou = <Q extends { or: (f: string) => Q }>(q: Q) => (eligibilityConfigured ? q.or(`${MINE},${OPEN_TO_YOU}`) : q);
+  const byRelevance = (r: Relevance) => count((q) => openToYou(q.eq("effective_relevance", r).neq("triage_status", "ignored")));
+  const byEligibility = (e: "unclear" | "not_eligible") =>
+    eligibilityConfigured
+      ? count((q) => q.eq("effective_eligibility", e).neq("triage_status", "ignored").or(`${MINE},${DEFAULT_RELEVANCE}`))
+      : Promise.resolve(0);
+  const defaultGate = discoverGate({}, eligibilityConfigured);
   const apps = () => supabase.from("applications").select("id, application_statuses!inner(is_closed)", { count: "exact", head: true }).eq("user_id", userId);
   const appCount = (q: ReturnType<typeof apps>) =>
     q.then((r) => {
@@ -165,25 +184,28 @@ export async function getOverview(supabase: ServerSupabase, userId: string) {
       return r.count ?? 0;
     });
 
-  const [total, today, week, highly, relevant, review, shortlisted, applications, openApplications, recent] = await Promise.all([
+  const [total, today, week, highly, relevant, review, unclear, notOpen, shortlisted, applications, openApplications, recent] = await Promise.all([
     count((q) => q),
     count((q) => q.gte("created_at", startOfToday)),
     count((q) => q.gte("created_at", weekAgo)),
     byRelevance("highly_relevant"),
     byRelevance("relevant"),
     byRelevance("review"),
+    byEligibility("unclear"),
+    byEligibility("not_eligible"),
     count((q) => q.eq("triage_status", "shortlisted")),
     appCount(apps()),
     appCount(apps().eq("application_statuses.is_closed", false)),
-    supabase
-      .from("jobs")
-      .select("id, title, company_name, location, workplace_type, relevance, relevance_override, created_at, source")
-      .eq("user_id", userId)
-      .neq("triage_status", "ignored")
-      .order("created_at", { ascending: false })
-      .limit(6)
-      .then((r) => r.data ?? []),
+    (() => {
+      let q = supabase
+        .from("jobs")
+        .select("id, title, company_name, location, workplace_type, relevance, relevance_override, effective_eligibility, created_at, source")
+        .eq("user_id", userId)
+        .neq("triage_status", "ignored");
+      if (defaultGate) q = q.or(defaultGate);
+      return q.order("created_at", { ascending: false }).limit(6).then((r) => r.data ?? []);
+    })(),
   ]);
 
-  return { total, today, week, highly, relevant, review, shortlisted, applications, openApplications, recent };
+  return { total, today, week, highly, relevant, review, unclear, notOpen, shortlisted, applications, openApplications, recent };
 }

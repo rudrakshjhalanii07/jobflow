@@ -23,6 +23,13 @@ async function reset(user: TestUser) {
   };
   check("jobs", await client.from("jobs").delete().eq("user_id", userId));
   check("companies", await client.from("companies").delete().eq("user_id", userId));
+  check(
+    "eligibility settings",
+    await client
+      .from("profiles")
+      .update({ residence_country: null, work_authorized_countries: [], needs_sponsorship_elsewhere: null, relocation: null })
+      .eq("id", userId),
+  );
   check("custom statuses", await client.from("application_statuses").delete().eq("user_id", userId).is("system_key", null));
   for (const [key, [label, position]] of Object.entries(DEFAULT_LABELS)) {
     check(`status ${key}`, await client.from("application_statuses").update({ label, position }).eq("user_id", userId).eq("system_key", key));

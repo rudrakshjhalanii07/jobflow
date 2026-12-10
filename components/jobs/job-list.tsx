@@ -4,6 +4,7 @@ import { SOURCE_LABELS, isOneOf, JOB_SOURCES } from "@/lib/domain";
 import { ApplicationBadge } from "@/components/applications/application-badge";
 import { effectiveRelevance, firstOf, type JobListItem } from "@/lib/jobs/queries";
 import { employmentLabel, formatExperience, formatSalary, relativeDate, workplaceUnlessInLocation } from "@/lib/format";
+import { asEligibility, EligibilityMark } from "./eligibility";
 import { RelevanceMark } from "./relevance";
 import { TechChip, chipsFor } from "./tech-chips";
 import { TriageButtons } from "./triage-buttons";
@@ -30,6 +31,11 @@ export function JobList({ jobs }: { jobs: JobListItem[] }) {
             <div className="min-w-0 space-y-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />
+                <EligibilityMark
+                  eligibility={asEligibility(job.effective_eligibility)}
+                  overridden={Boolean(job.eligibility_override)}
+                  reason={firstOf(job.job_eligibility)?.reasons[0]}
+                />
                 <ApplicationBadge application={firstOf(job.applications)} />
                 <span className="text-xs text-muted-foreground">
                   {isOneOf(JOB_SOURCES, job.source) ? SOURCE_LABELS[job.source] : job.source}

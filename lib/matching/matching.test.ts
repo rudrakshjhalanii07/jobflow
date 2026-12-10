@@ -126,7 +126,29 @@ describe("classification", () => {
   });
 
   it("is review when the description is too short", () => {
-    expect(matchJob({ title: "Account Manager", description: "Apply now" }, PROFILE).relevance).toBe("review");
+    expect(matchJob({ title: "Engineer", description: "Apply now" }, PROFILE).relevance).toBe("review");
+  });
+
+  it("is irrelevant for a non-engineering role, whatever the stack", () => {
+    const text = `We build with React, Node.js and PostgreSQL.${LONG}`;
+    for (const title of ["Enterprise Account Executive", "Sales Development Representative", "VP of Product", "Data Analyst - Investments", "Lead, Technology Strategy & Execution", "Founding Customer Success Manager"]) {
+      const r = matchJob({ title, description: text }, PROFILE);
+      expect(r.relevance, title).toBe("irrelevant");
+      expect(r.reasons[0]).toMatch(/Not an engineering role/);
+    }
+  });
+
+  it("keeps engineering titles that also name another field", () => {
+    const text = `React, Node.js and PostgreSQL.${LONG}`;
+    for (const title of ["Solutions Engineer", "Design Engineer", "Engineering Manager", "Product Engineer", "Forward Deployed Engineer", "Data Engineer"]) {
+      expect(matchJob({ title, description: text }, PROFILE).relevance, title).toBe("highly_relevant");
+    }
+  });
+
+  it("caps a title that names no role at Review, and leaves multi-role posts alone", () => {
+    const text = `React, Node.js and PostgreSQL.${LONG}`;
+    expect(matchJob({ title: "Founding team member", description: text }, PROFILE).relevance).toBe("review");
+    expect(matchJob({ title: "Multiple roles", description: text }, PROFILE).relevance).toBe("highly_relevant");
   });
 
   it("is irrelevant with no overlap", () => {

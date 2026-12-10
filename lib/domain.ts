@@ -12,6 +12,7 @@ export const JOB_SOURCES = [
   "remotive",
   "arbeitnow",
   "career_page",
+  "hn",
   "other",
 ] as const;
 export type JobSource = (typeof JOB_SOURCES)[number];
@@ -27,6 +28,7 @@ export const SOURCE_LABELS: Record<JobSource, string> = {
   remotive: "Remotive",
   arbeitnow: "Arbeitnow",
   career_page: "Career page",
+  hn: "Hacker News",
   other: "Other",
 };
 
@@ -67,6 +69,27 @@ export const RELEVANCE_LABELS: Record<Relevance, string> = {
   review: "Review",
   irrelevant: "Irrelevant",
 };
+
+export const ELIGIBILITY = ["eligible", "likely", "unclear", "not_eligible"] as const;
+export type Eligibility = (typeof ELIGIBILITY)[number];
+export const ELIGIBILITY_LABELS: Record<Eligibility, string> = {
+  eligible: "Open to you",
+  likely: "Likely open to you",
+  unclear: "Unclear",
+  not_eligible: "Not open to you",
+};
+
+export const RELOCATION = ["none", "within_authorized", "anywhere"] as const;
+export type Relocation = (typeof RELOCATION)[number];
+export const RELOCATION_LABELS: Record<Relocation, string> = {
+  none: "I won't relocate",
+  within_authorized: "Within the countries where I may work",
+  anywhere: "Anywhere, including abroad with sponsorship",
+};
+
+/** jobs.submitted_via: which door a job came in by. */
+export const SUBMITTED_VIA = ["app_form", "ingest_webhook", "collector"] as const;
+export type SubmittedVia = (typeof SUBMITTED_VIA)[number];
 
 export const TRIAGE_STATUSES = ["new", "shortlisted", "archived", "ignored"] as const;
 export type TriageStatus = (typeof TRIAGE_STATUSES)[number];
