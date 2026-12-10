@@ -128,6 +128,18 @@ job fails with a message saying so (`cron.job_run_details`) and sends nothing.
   closed + reopened. HN jobs are never closed (a monthly thread, not a list
   of open postings), and dormant boards aren't collected, so their jobs
   stay as they are.
+- **HN apply-link check** (`lib/discovery/link-check.ts`, `pnpm check-links`,
+  dry run by default, `--write` to apply). HN jobs can't be closed by board
+  closing, so each is checked on two signals: the HN post through the
+  official HN API (deleted, or edited to say "[FILLED]", "no longer hiring",
+  ...), and an apply link to one ATS posting through that ATS's API
+  (Greenhouse and Lever per posting, Ashby by reading the board). Either one
+  closes the job, with a `job.closed` activity entry. A careers page or
+  company site answering 404/410 only flags the link (a moved page says
+  nothing about the role); a check that can't be made (network, robots.txt,
+  5xx) changes nothing. The verdict is kept in `source_metadata.link_check`,
+  and the job page shows it. A job the check closed is reopened if the
+  evidence goes away; jobs closed any other way are never reopened by it.
 - **Raw payload** is kept without the description fields (stored separately).
   `description_html` from boards is stored, never rendered as HTML.
 
@@ -780,9 +792,11 @@ roles land in Irrelevant).
   don't say where remote applies are "unclear" too, and so hidden by default.
 - Jobs created before provenance was recorded have `submitted_via = NULL`
   ("unknown") and follow the automatic rules in Discover.
-- Closing only covers Greenhouse, Lever and Ashby boards. HN jobs, jobs you
-  add yourself and jobs on dormant boards are never marked closed: check the
-  apply link.
+- Closing covers Greenhouse, Lever and Ashby boards, and HN jobs through
+  `pnpm check-links` (run by hand, not scheduled yet). An HN post whose
+  apply link is a careers page closes only if the post is deleted or marked
+  filled. Jobs you add yourself and jobs on dormant boards are never marked
+  closed.
 - LinkedIn: only links and titles from alert emails or pasted URLs. JobFlow
   will not fetch LinkedIn pages (their terms and robots.txt forbid it); paste
   the description yourself.

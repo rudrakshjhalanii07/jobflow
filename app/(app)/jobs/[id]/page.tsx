@@ -59,7 +59,9 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
     ["Salary", formatSalary(job)],
     ["Posted", absoluteDate(job.published_at)],
   ];
-  const inferred = (job.source_metadata as { inferred?: string[] } | null)?.inferred ?? [];
+  const meta = job.source_metadata as { inferred?: string[]; link_check?: { verdict?: string; reason?: string; checked_at?: string } } | null;
+  const inferred = meta?.inferred ?? [];
+  const linkCheck = meta?.link_check;
 
   return (
     <>
@@ -79,8 +81,16 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
         )}
         {job.closed_at && (
           <p role="status" className="mb-5 rounded-md bg-muted px-3 py-2 text-sm">
-            This posting has been gone from its board since {formatDay(job.closed_at)}, so the role is probably filled. If it
-            comes back, JobFlow reopens it.
+            {linkCheck?.verdict === "closed" && linkCheck.reason
+              ? `Closed on ${formatDay(job.closed_at)}: ${linkCheck.reason} The role is probably filled.`
+              : `This posting has been gone from its board since ${formatDay(job.closed_at)}, so the role is probably filled.`}{" "}
+            If it comes back, JobFlow reopens it.
+          </p>
+        )}
+        {!job.closed_at && linkCheck?.verdict === "link_broken" && (
+          <p role="status" className="mb-5 rounded-md bg-muted px-3 py-2 text-sm">
+            Apply link checked {formatDay(linkCheck.checked_at)}: {linkCheck.reason} The role may still be open; look for it on the
+            company&rsquo;s site.
           </p>
         )}
         <div className="flex flex-col gap-5 lg:flex-row lg:items-end lg:justify-between">

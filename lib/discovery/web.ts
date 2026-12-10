@@ -139,3 +139,22 @@ export async function fetchPage(url: string, ctx: WebContext): Promise<PageResul
   if (res.type && !/html|xml/i.test(res.type)) return { page: null, blocked: "not_html" };
   return { page: { url: res.url, html: res.text } };
 }
+
+/**
+ * HTTP status of a public page, if robots.txt allows reading it. Null when it
+ * couldn't be read (network error, robots.txt, a bad URL): that says nothing
+ * about the page.
+ */
+export async function fetchStatus(url: string, ctx: WebContext): Promise<{ status: number; url: string } | null> {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const rules = await rulesFor(u.origin, ctx);
+  if (!robotsAllows(rules, u.pathname + u.search)) return null;
+  const res = await rawGet(u.href, ctx, "text/html,application/xhtml+xml");
+  return res ? { status: res.status, url: res.url } : null;
+}
