@@ -151,7 +151,7 @@ export function leadFromRow(row: LeadRow): CompanyLead {
     ats: row.ats_keys.map(parseBoardKey).filter((r): r is AtsRef => r !== null),
     shortLinks: [...new Set(evidence.flatMap((e) => e.links ?? []))].slice(0, 5),
     evidenceUrl: last?.url ?? "",
-    source: "hn",
+    source: last?.source === "linkedin_alert" ? "linkedin_alert" : "hn",
     postedByCompany: evidence.some((e) => e.posted_by_company),
     contacts: { author: contacts.authors?.[0], emails: contacts.emails ?? [] },
   };

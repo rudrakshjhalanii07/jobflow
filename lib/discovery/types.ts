@@ -12,9 +12,9 @@ export type CompanyLead = {
   ats: AtsRef[];
   /** ATS short links in the source (grnh.se); the resolver follows them. */
   shortLinks?: string[];
-  /** Where the lead came from: the HN post or job story. */
+  /** Where the lead came from: the HN post or job story, or the LinkedIn job an alert listed. */
   evidenceUrl: string;
-  source: "hn";
+  source: "hn" | "linkedin_alert";
   /** True when the source is the company's own hiring post (it vouches for the links in it). */
   postedByCompany: boolean;
   /** Free public contact signals from the post (author handle, emails written in it). Stored, never contacted. */

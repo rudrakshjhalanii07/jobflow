@@ -887,6 +887,53 @@ turned out to be an adapter bug, fixed below.
   log, and shows the reason on the Sources page. No migration.
 - Tests: 9 new, 251 in total.
 
+#### Phase 4: LinkedIn job alerts via Gmail (2026-12-11; built)
+
+LinkedIn alerts bring companies HN doesn't (European, larger, India-based),
+which is where Workable, Recruitee and Personio boards are. JobFlow still
+never fetches LinkedIn: it reads only what the alert email says.
+
+- **Gmail side** (`integrations/gmail-linkedin-alerts/`): an Apps Script in
+  the owner's Google account. `preview()` sends the 3 latest alerts as a
+  dry run and logs every job with its screening; `install()` runs
+  `sendNew()` hourly, which sends alerts from the last 3 days not sent yet
+  (ids kept in script properties for 10 days; threads labelled
+  `JobFlow/sent`), in batches of at most 10 emails and 3.5 MB. A failed call
+  marks nothing sent, so the next hour retries. Free; runs while the laptop
+  is off. Setup steps in its README.
+- **Endpoint** `POST /api/alerts/linkedin`: same bearer secret as
+  `/api/ingest`, owner only, at most 20 emails per call, `dryRun` writes
+  nothing. Parsing happens here, in tested code, not in the script.
+- **Parser** (`lib/alerts/linkedin.ts`): only LinkedIn's job-alert senders
+  (`jobalerts-noreply@`, `jobs-noreply@`, `jobs-listings@linkedin.com`).
+  The plain-text part first: each card is the lines before its
+  `View job: .../jobs/view/<id>` link (title, company, location; "Actively
+  recruiting", "Easy Apply" and the like kept as notes; pay kept as text).
+  The HTML part as fallback: cut at each job's first link. Jobs are merged
+  by LinkedIn id.
+- **What is stored**: the job's clean link `linkedin.com/jobs/view/<id>`
+  (dedups with a pasted LinkedIn URL), title, company, location, pay and
+  notes, the alert's subject and Gmail message id. Never the email or its
+  links, which can carry LinkedIn sign-in tokens.
+- **Screening**: the same `screenJob` as discovered postings. Passes: a job
+  (`source = linkedin_email`, through `runIngestBatch`, one source run per
+  email, idempotent by Gmail message id). Clear failures: `screened_postings`.
+  Alerts carry no description, so a passing job is Review unless its title
+  names part of the stack ("Backend Developer (Node.js)" is Relevant).
+- **Leads**: a company with an engineering title in an alert becomes a lead
+  (`source = linkedin_alert`, not posted by the company). With no website or
+  board link, the resolver can only guess board names, so such a board can
+  reach the review queue at most, never active on its own.
+- No migration: `jobs.source` already allows `linkedin_email`; leads and
+  screened postings take any source.
+- Tests: 7 new (`lib/alerts/linkedin.test.ts`), 258 in total. The fixtures
+  follow LinkedIn's alert layout but are not real emails: the owner's
+  `preview()` run is the real check. Dry run of the processing on the
+  owner's profile: a Bengaluru engineer kept (Review, eligible), "Backend
+  Developer (Node.js)" in India (Remote) kept (Relevant, eligible), a US-only
+  Account Executive screened out (both reasons), a non-LinkedIn sender
+  skipped.
+
 #### Automated discovery, Phases 2 and 3: boards and discovery (live and deployed 2026-12-10)
 
 Built:

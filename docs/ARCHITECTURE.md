@@ -50,8 +50,9 @@ company may resolve to an ATS board; each active board yields more jobs.
   slashes (`&#x2F;`): decode before extracting links. Re-check the current
   thread daily for new comments.
 - **HN job posts**: the `job` tag on the same API, daily.
-- **LinkedIn alert emails** via Gmail + Apps Script (POST /api/ingest):
-  jobs plus company-name leads. JobFlow never fetches LinkedIn pages.
+- **LinkedIn alert emails** via Gmail + Apps Script (POST /api/alerts/linkedin;
+  the email is parsed in JobFlow, not in the script): jobs plus company-name
+  leads. JobFlow never fetches LinkedIn pages.
 - Deferred until the primary loop works: Remotive (terms: attribution,
   link back, max 4 calls/day, 24h delay), Common Crawl index (unreliable,
   stale), SmartRecruiters.
