@@ -1,12 +1,12 @@
 // Recognising applicant-tracking-system (ATS) boards in URLs and HTML.
 // Pure; tested in discovery.test.ts.
 
-export type AtsType = "greenhouse" | "lever" | "ashby";
+export type AtsType = "greenhouse" | "lever" | "ashby" | "workable";
 
 /** One ATS board: enough to build a source config and a unique board key. */
 export type AtsRef = { type: AtsType; slug: string; region?: "eu" };
 
-/** `greenhouse:vercel`, `lever:eu:palantir`, `ashby:ramp`. Unique per user. */
+/** `greenhouse:vercel`, `lever:eu:palantir`, `ashby:ramp`, `workable:sumble-inc`. Unique per user. */
 export function boardKey(ref: AtsRef): string {
   return [ref.type, ...(ref.region ? [ref.region] : []), ref.slug.toLowerCase()].join(":");
 }
@@ -14,7 +14,7 @@ export function boardKey(ref: AtsRef): string {
 export function parseBoardKey(key: string): AtsRef | null {
   const parts = key.split(":");
   const type = parts[0];
-  if (type !== "greenhouse" && type !== "lever" && type !== "ashby") return null;
+  if (type !== "greenhouse" && type !== "lever" && type !== "ashby" && type !== "workable") return null;
   if (parts.length === 3 && type === "lever" && parts[1] === "eu") return { type, region: "eu", slug: parts[2] };
   if (parts.length === 2 && parts[1]) return { type, slug: parts[1] };
   return null;
@@ -24,6 +24,7 @@ export function parseBoardKey(key: string): AtsRef | null {
 export function boardUrl(ref: AtsRef): string {
   if (ref.type === "greenhouse") return `https://job-boards.greenhouse.io/${ref.slug}`;
   if (ref.type === "lever") return `https://jobs.${ref.region === "eu" ? "eu." : ""}lever.co/${ref.slug}`;
+  if (ref.type === "workable") return `https://apply.workable.com/${ref.slug}/`;
   return `https://jobs.ashbyhq.com/${ref.slug}`;
 }
 
@@ -31,12 +32,15 @@ export function boardUrl(ref: AtsRef): string {
 export function boardConfig(ref: AtsRef, companyName: string): Record<string, string> {
   if (ref.type === "greenhouse") return { board: ref.slug, companyName };
   if (ref.type === "lever") return { site: ref.slug, companyName, ...(ref.region ? { region: ref.region } : {}) };
+  if (ref.type === "workable") return { account: ref.slug, companyName };
   return { org: ref.slug, companyName };
 }
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 /** Path words that are part of the ATS's own site, not a company board. */
-const NOT_A_BOARD = new Set(["embed", "api", "v1", "jobs", "job", "apply", "static", "assets", "careers", "search", "privacy", "login", "signin"]);
+const NOT_A_BOARD = new Set(["embed", "api", "v1", "jobs", "job", "j", "apply", "static", "assets", "careers", "search", "privacy", "login", "signin"]);
+/** Workable subdomains that are Workable's own sites, not an account's legacy board. */
+const WORKABLE_OWN = new Set(["www", "apply", "jobs", "help", "resources", "api", "careers", "status", "engineering", "developers", "app", "id", "blog"]);
 
 function cleanSlug(s: string | null | undefined): string | null {
   if (!s) return null;
@@ -83,6 +87,24 @@ export function atsFromUrl(input: string): AtsRef | null {
     const m = url.pathname.match(/\/posting-api\/job-board\/([^/]+)/);
     const slug = cleanSlug(m?.[1]);
     return slug ? { type: "ashby", slug } : null;
+  }
+  // Workable: apply.workable.com/<account>[/j/<code>], the widget API, the
+  // documented www.workable.com/api/accounts/<account>, or the legacy
+  // <account>.workable.com. apply.workable.com/j/<code> names no account.
+  if (host === "apply.workable.com") {
+    const m = url.pathname.match(/^\/api\/v\d+\/widget\/accounts\/([^/]+)/);
+    const slug = cleanSlug(m?.[1] ?? first);
+    return slug ? { type: "workable", slug: slug.toLowerCase() } : null;
+  }
+  if (host === "workable.com") {
+    const m = url.pathname.match(/^\/api\/accounts\/([^/]+)/);
+    const slug = cleanSlug(m?.[1]);
+    return slug ? { type: "workable", slug: slug.toLowerCase() } : null;
+  }
+  const sub = host.match(/^([a-z0-9-]+)\.workable\.com$/)?.[1];
+  if (sub && !WORKABLE_OWN.has(sub)) {
+    const slug = cleanSlug(sub);
+    return slug ? { type: "workable", slug } : null;
   }
   return null;
 }

@@ -116,14 +116,18 @@ export async function verifyBoard(
   const base = { ref, key, config, boardName: null as string | null, postings: 0, strong: 0, kept: 0, examples: [], screened: [] };
 
   let jobs: NormalizedJobInput[];
+  let reportedName: string | null = null;
   try {
-    jobs = (await ADAPTERS[ref.type].collect(config, collectCtx)).jobs;
+    const batch = await ADAPTERS[ref.type].collect(config, collectCtx);
+    jobs = batch.jobs;
+    reportedName = batch.boardName ?? null;
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);
     return { ...base, live: false, signals: { ownership: null, name: null }, decision: "discard", confidence: "low", reasons: [error], error };
   }
 
-  const boardName = ref.type === "greenhouse" ? await greenhouseName(ref.slug, { fetch: ctx.fetch, signal: AbortSignal.timeout(ctx.timeoutMs) }) : null;
+  const boardName =
+    reportedName ?? (ref.type === "greenhouse" ? await greenhouseName(ref.slug, { fetch: ctx.fetch, signal: AbortSignal.timeout(ctx.timeoutMs) }) : null);
   const signals = { ownership: ownershipSignal(via), name: nameSignal(lead.name, ref, boardName, lead.website) };
 
   const screened = jobs.map((job) => ({ job, screening: screen(job) }));

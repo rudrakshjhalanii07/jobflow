@@ -2,10 +2,11 @@ import { ashby } from "./ashby";
 import { greenhouse } from "./greenhouse";
 import { hn } from "./hn";
 import { lever } from "./lever";
+import { workable } from "./workable";
 import type { CollectorType, SourceAdapter } from "./types";
 
 /** Every source with a collector. */
-export const ADAPTERS: Record<CollectorType, SourceAdapter> = { greenhouse, lever, ashby, hn };
+export const ADAPTERS: Record<CollectorType, SourceAdapter> = { greenhouse, lever, ashby, workable, hn };
 
 export function adapterFor(sourceType: string): SourceAdapter | null {
   return Object.hasOwn(ADAPTERS, sourceType) ? ADAPTERS[sourceType as CollectorType] : null;

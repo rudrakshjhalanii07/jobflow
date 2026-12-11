@@ -2,12 +2,14 @@ import type { NormalizedJobInput } from "@/lib/ingestion/schema";
 import type { CompanyLead } from "@/lib/discovery/types";
 
 /** Source types that have a collector. Must be values allowed by `source_configs.source_type`. */
-export type CollectorType = "greenhouse" | "lever" | "ashby" | "hn";
+export type CollectorType = "greenhouse" | "lever" | "ashby" | "workable" | "hn";
 
 export type CollectContext = {
   fetch: typeof fetch;
   /** Aborts the HTTP request (time limit). */
   signal?: AbortSignal;
+  /** Waits before each retry of a temporary failure (default 1 s, then 3 s). */
+  retryDelaysMs?: number[];
 };
 
 export type CollectedBatch = {
@@ -17,6 +19,8 @@ export type CollectedBatch = {
   problems: string[];
   /** Companies the source points at (opportunity sources such as HN); the resolver looks for their boards. */
   leads?: CompanyLead[];
+  /** The board's own name, when the ATS reports it in the same answer (Workable). An identity signal. */
+  boardName?: string | null;
 };
 
 /**

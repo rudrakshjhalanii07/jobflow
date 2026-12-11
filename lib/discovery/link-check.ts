@@ -4,7 +4,7 @@
 //
 // 1. The HN post itself, through the official HN API: deleted, or edited to
 //    say the role is filled ("[FILLED]", "no longer hiring", ...).
-// 2. A link to one posting on an ATS (Greenhouse, Lever, Ashby), asked of
+// 2. A link to one posting on an ATS (Greenhouse, Lever, Ashby, Workable), asked of
 //    the ATS's own API: the posting no longer exists.
 //
 // Either one closes the job. A careers page or company site that answers
@@ -65,7 +65,7 @@ export function hnVerdict(id: string, item: unknown): LinkVerdict {
   return { verdict: "open", reason: "The HN post is still up.", evidence };
 }
 
-export type AtsPosting = { type: "greenhouse" | "lever" | "ashby"; slug: string; id: string; region?: "eu" };
+export type AtsPosting = { type: "greenhouse" | "lever" | "ashby" | "workable"; slug: string; id: string; region?: "eu" };
 
 /** One posting on an ATS, from its public URL; null for a board, a careers page or anything else. Pure. */
 export function atsPostingFromUrl(input: string): AtsPosting | null {
@@ -82,6 +82,11 @@ export function atsPostingFromUrl(input: string): AtsPosting | null {
     const i = parts.indexOf("jobs");
     const id = (i >= 0 ? parts[i + 1] : undefined) ?? url.searchParams.get("gh_jid") ?? url.searchParams.get("token");
     return id && /^\d+$/.test(id) ? { type: "greenhouse", slug: ref.slug, id } : null;
+  }
+  if (ref.type === "workable") {
+    const i = parts.indexOf("j");
+    const id = i >= 0 ? parts[i + 1] : undefined;
+    return id && /^[0-9A-Za-z]{6,}$/.test(id) ? { type: "workable", slug: ref.slug, id: id.toUpperCase() } : null;
   }
   if (ref.type === "lever" || ref.type === "ashby") {
     const id = parts[1];
@@ -113,7 +118,7 @@ export type LinkCheckContext = {
   fetch: typeof fetch;
   web: WebContext;
   timeoutMs: number;
-  /** Ashby posting ids per board, fetched once per run. */
+  /** Ashby and Workable posting ids per board (key "type:slug"), fetched once per run. */
   ashbyBoards: Map<string, Promise<Set<string> | null>>;
 };
 
@@ -147,22 +152,27 @@ async function postingVerdict(p: AtsPosting, url: string, ctx: LinkCheckContext)
     const r = await getJson(`https://${host}/v0/postings/${encodeURIComponent(p.slug)}/${p.id}`, ctx);
     return !r ? unknown : r.status === 404 ? gone : r.status === 200 ? open : unknown;
   }
-  // Ashby has no per-posting endpoint: read the board once and look for the id.
-  let board = ctx.ashbyBoards.get(p.slug);
+  // Ashby and Workable have no per-posting endpoint: read the board once and look for the id.
+  const boardKey = `${p.type}:${p.slug}`;
+  let board = ctx.ashbyBoards.get(boardKey);
   if (!board) {
-    board = getJson(`https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(p.slug)}`, ctx).then((r) => {
+    const url =
+      p.type === "workable"
+        ? `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(p.slug)}`
+        : `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(p.slug)}`;
+    board = getJson(url, ctx).then((r) => {
       if (!r || r.status !== 200) return null;
-      const jobs = (r.body as { jobs?: { id?: string }[] } | undefined)?.jobs;
-      return Array.isArray(jobs) ? new Set(jobs.map((j) => j.id).filter((id): id is string => Boolean(id))) : null;
+      const jobs = (r.body as { jobs?: { id?: string; shortcode?: string }[] } | undefined)?.jobs;
+      return Array.isArray(jobs) ? new Set(jobs.map((j) => (p.type === "workable" ? j.shortcode?.toUpperCase() : j.id)).filter((id): id is string => Boolean(id))) : null;
     });
-    ctx.ashbyBoards.set(p.slug, board);
+    ctx.ashbyBoards.set(boardKey, board);
   }
   const ids = await board;
   return !ids ? unknown : ids.has(p.id) ? open : gone;
 }
 
 function label(type: AtsPosting["type"]) {
-  return { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby" }[type];
+  return { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable" }[type];
 }
 
 /** Check one HN job: its post, then its apply link unless that is the post itself. */

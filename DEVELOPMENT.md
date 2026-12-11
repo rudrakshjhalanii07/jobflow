@@ -711,6 +711,58 @@ EasyPost were not misses: their boards were found and dropped (nothing
 relevant and open, or no postings). The 9 leads still `new` are waiting
 for the first daily discovery run (03:41 UTC).
 
+**Stage 2: Workable (2026-12-11; code done, migration awaiting approval).**
+
+- **Access.** `GET https://apply.workable.com/api/v1/widget/accounts/<account>?details=true`:
+  no key; Workable's help centre gives the same list as
+  `www.workable.com/api/accounts/<account>?details=true`, which answers from
+  apply.workable.com. robots.txt on both hosts allows it (www disallows only
+  `/j/`, which JobFlow never fetches). The authenticated SPI v3 API is
+  employer-only and not used. An unknown account answers 404.
+- **Adapter** (`lib/collectors/workable.ts`): one request per board, every
+  published job with its description (no pagination). Workable lists a job
+  once per location under the same shortcode; those rows are merged into
+  one job with every location. Locations become `City, Region, Country`,
+  or `Remote (Country)` when Workable's remote flag is set (the flag being
+  false says nothing about hybrid vs on-site, so no workplace is set then);
+  employment type, department, function and country codes are kept. The
+  posting and apply links are Workable's own. The account's name comes in
+  the same answer and is used as the board-name identity signal (new
+  `boardName` on a collected batch; Greenhouse still asks for it separately).
+- **Wired in**: board keys `workable:<account>`; URLs recognised in posts and
+  careers pages (`apply.workable.com/<account>[/j/<code>]`, the widget and
+  documented APIs, legacy `<account>.workable.com`; Workable's own sites and
+  account-less `/j/<code>` links are not boards); postings get one canonical
+  URL (`apply.workable.com/j/<CODE>`) for cross-source dedup; closing uses
+  `metadata.account`; the HN link check closes a job whose Workable posting
+  left the board. Not added to slug guesses (Workable slugs often carry
+  suffixes such as `stride-health-1`; guesses only ever reach review).
+- **Retries (every adapter)**: `getJson` now retries a network error, 429 or
+  502-504 twice (1 s, then 3 s; a Retry-After up to 10 s is honoured; longer
+  ones aren't waited for) within the request's time limit. 404 and other
+  errors are not retried. Each board run is still one `source_runs` row.
+- **Migration** `20261211120000_more_ats_sources.sql`: `jobs.source` and
+  `source_configs.source_type` also accept `workable`, `recruitee` and
+  `personio` (one schema change for the three planned adapters). Nothing
+  else changes. Backup taken 2026-12-11 01:24 UTC and verified (47 checks:
+  every table and schema fingerprint equal live; migration keeps every row;
+  only the two CHECKs change; undo restores schema and data).
+- Tests: 13 new (`lib/collectors/workable.test.ts`), 223 in total.
+
+Real check (read-only, owner's profile, 2026-12-11): the live HN thread and
+YC job stories (207 posts, 204 companies) link 3 Workable boards.
+
+| Company | Board | Postings | Kept by the screen | Relevant and open | Decision |
+|---|---|---|---|---|---|
+| Sumble | `workable:sumble-inc` | 10 (12 rows merged) | 0: 3 engineering roles are US/Canada-only remote (not open), the rest are sales, marketing, design | 0 | dormant |
+| Polaron | `workable:polaron` | 1 | 1: Senior Software Engineer, London on-site (highly relevant, eligibility unclear, abroad route) | 0 | dormant |
+| Stride Health | `workable:stride-health-1` | 2 | 1: Head of AI, Manchester on-site (review, unclear, abroad) | 0 | dormant |
+
+All three were confirmed by both identity signals (the company's own post
+and the board's name). Net for now: 3 companies, 13 postings read, no new
+job in the default view, nothing irrelevant stored. The adapter's yield
+depends on lead sources that bring Workable companies; HN brings few.
+
 #### Automated discovery, Phases 2 and 3: boards and discovery (live and deployed 2026-12-10)
 
 Built:

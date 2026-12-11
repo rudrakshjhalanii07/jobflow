@@ -14,7 +14,7 @@ const TRACKING_PARAMS = new Set([
 export type UrlIdentity = {
   canonicalUrl: string;
   /** Source-specific listing id when the URL reveals one. */
-  platform?: "linkedin" | "greenhouse" | "lever" | "ashby";
+  platform?: "linkedin" | "greenhouse" | "lever" | "ashby" | "workable";
   platformId?: string;
 };
 
@@ -68,6 +68,12 @@ export function canonicalizeJobUrl(input: string | null | undefined): UrlIdentit
     if (m) {
       return { canonicalUrl: `https://jobs.ashbyhq.com/${m[1].toLowerCase()}/${m[2].toLowerCase()}`, platform: "ashby", platformId: m[2].toLowerCase() };
     }
+  }
+
+  // Workable: apply.workable.com/<account>/j/<code>[/apply] or apply.workable.com/j/<code>
+  if (host === "apply.workable.com") {
+    const m = path.match(/^(?:\/[^/]+)?\/j\/([0-9A-Za-z]{6,})/);
+    if (m) return { canonicalUrl: `https://apply.workable.com/j/${m[1].toUpperCase()}`, platform: "workable", platformId: m[1].toUpperCase() };
   }
 
   const kept = [...url.searchParams.entries()]
