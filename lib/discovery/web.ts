@@ -102,21 +102,105 @@ async function rawGet(url: string, ctx: WebContext, accept: string): Promise<{ s
   }
 }
 
+/**
+ * The rules a robots.txt response gives us (RFC 9309). A missing robots.txt
+ * (4xx, or an HTML error page) allows everything; one we can't read (5xx,
+ * network) is "disallow all", the cautious reading. Pure.
+ */
+export function rulesFromResponse(res: { status: number; type: string; text: string } | null): RobotsRules {
+  if (!res) return { allow: [], disallow: ["/"] };
+  if (res.status >= 200 && res.status < 300) return /html/i.test(res.type) ? { allow: [], disallow: [] } : parseRobots(res.text);
+  if (res.status >= 400 && res.status < 500) return { allow: [], disallow: [] };
+  return { allow: [], disallow: ["/"] };
+}
+
 async function rulesFor(origin: string, ctx: WebContext): Promise<RobotsRules> {
   const cached = ctx.robots.get(origin);
   if (cached) return cached;
-  const res = await rawGet(`${origin}/robots.txt`, ctx, "text/plain");
-  // A missing robots.txt allows everything; one we can't read (5xx, network) we treat as "disallow all", the cautious reading.
-  const rules =
-    res && res.status >= 200 && res.status < 300 && !/html/i.test(res.type)
-      ? parseRobots(res.text)
-      : res && res.status >= 400 && res.status < 500
-        ? { allow: [], disallow: [] }
-        : res && res.status >= 200 && res.status < 300
-          ? { allow: [], disallow: [] }
-          : { allow: [], disallow: ["/"] };
+  const rules = rulesFromResponse(await rawGet(`${origin}/robots.txt`, ctx, "text/plain"));
   ctx.robots.set(origin, rules);
   return rules;
+}
+
+// ---------------------------------------------------------------------------
+// robots.txt for API hosts (ATS board APIs, HN). Every automated request
+// JobFlow makes checks the host's robots.txt first, the same rules as for
+// careers pages. Rules are cached per process: 12 h when read, 10 min when
+// the file couldn't be read (so a blip doesn't block a host for long).
+// ---------------------------------------------------------------------------
+
+const API_USER_AGENT = "JobFlow (self-hosted job search CRM)";
+const apiRobots = new Map<string, { rules: Promise<RobotsRules>; until: number }>();
+
+async function readApiRobots(origin: string, f: typeof fetch): Promise<{ rules: RobotsRules; readable: boolean }> {
+  try {
+    const res = await f(`${origin}/robots.txt`, {
+      headers: { "user-agent": API_USER_AGENT, accept: "text/plain" },
+      signal: AbortSignal.timeout(8_000),
+      cache: "no-store",
+    });
+    const text = res.status >= 200 && res.status < 300 ? (await res.text()).slice(0, 500_000) : "";
+    return { rules: rulesFromResponse({ status: res.status, type: res.headers.get("content-type") ?? "", text }), readable: res.status < 500 };
+  } catch {
+    return { rules: rulesFromResponse(null), readable: false };
+  }
+}
+
+/** May JobFlow request this API URL? Reads (and caches) the host's robots.txt. */
+export async function apiAllowedByRobots(url: string, f: typeof fetch): Promise<boolean> {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  const now = Date.now();
+  let entry = apiRobots.get(u.origin);
+  if (!entry || entry.until < now) {
+    const read = readApiRobots(u.origin, f);
+    entry = { rules: read.then((r) => r.rules), until: now + 12 * 3_600_000 };
+    apiRobots.set(u.origin, entry);
+    void read.then((r) => {
+      if (!r.readable) entry!.until = Date.now() + 10 * 60_000;
+    });
+  }
+  return robotsAllows(await entry.rules, u.pathname + u.search);
+}
+
+/** Forget cached API robots.txt rules (tests). */
+export function clearApiRobotsCache() {
+  apiRobots.clear();
+}
+
+/**
+ * Where a short link (grnh.se) points: one GET without following the
+ * redirect, robots.txt respected. Null when it isn't a redirect or can't be read.
+ */
+export async function fetchRedirect(url: string, ctx: WebContext): Promise<string | null> {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const rules = await rulesFor(u.origin, ctx);
+  if (!robotsAllows(rules, u.pathname + u.search)) return null;
+  ctx.requests++;
+  try {
+    const res = await ctx.fetch(u.href, {
+      headers: { "user-agent": USER_AGENT, accept: "text/html" },
+      redirect: "manual",
+      signal: AbortSignal.timeout(ctx.timeoutMs),
+      cache: "no-store",
+    });
+    await res.body?.cancel();
+    const location = res.headers.get("location");
+    if (res.status < 300 || res.status >= 400 || !location) return null;
+    return new URL(location, u.href).href;
+  } catch {
+    return null;
+  }
 }
 
 export type Page = { url: string; html: string };

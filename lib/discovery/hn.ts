@@ -6,14 +6,14 @@
 import type { WorkplaceType } from "@/lib/domain";
 import { htmlToText } from "@/lib/ingestion/infer";
 import type { NormalizedJobInput } from "@/lib/ingestion/schema";
-import { atsFromUrl, boardKey, decodeEntities, urlsInHtml, type AtsRef } from "./ats";
+import { atsFromUrl, boardKey, decodeEntities, isShortLink, urlsInHtml, type AtsRef } from "./ats";
 import type { CompanyLead } from "./types";
 
 export const HN_ITEM_URL = (id: number | string) => `https://news.ycombinator.com/item?id=${id}`;
 
-/** Hosts that are never a company's own site. */
+/** Hosts that are never a company's own site (ATS, short links, job boards, hosting, news). */
 const NOT_COMPANY_HOSTS =
-  /(^|\.)(ycombinator\.com|github\.com|gitlab\.com|linkedin\.com|twitter\.com|x\.com|wellfound\.com|angel\.co|google\.com|forms\.gle|calendly\.com|notion\.site|notion\.so|medium\.com|substack\.com|youtube\.com|youtu\.be|bit\.ly|typeform\.com|tally\.so|airtable\.com|workable\.com|bamboohr\.com|recruitee\.com|breezy\.hr|jobvite\.com|smartrecruiters\.com|myworkdayjobs\.com|icims\.com|rippling\.com|dover\.com|homerun\.co|teamtailor\.com|personio\.de|personio\.com|join\.com|crunchbase\.com|techcrunch\.com|arxiv\.org|wikipedia\.org|apple\.com|discord\.gg|discord\.com|t\.me|loom\.com|docsend\.com)$/i;
+  /(^|\.)(grnh\.se|deel\.com|indeed\.com|myworkdaysite\.com|pastebin\.com|ycombinator\.com|github\.com|gitlab\.com|linkedin\.com|twitter\.com|x\.com|wellfound\.com|angel\.co|google\.com|forms\.gle|calendly\.com|notion\.site|notion\.so|medium\.com|substack\.com|youtube\.com|youtu\.be|bit\.ly|typeform\.com|tally\.so|airtable\.com|workable\.com|bamboohr\.com|recruitee\.com|breezy\.hr|jobvite\.com|smartrecruiters\.com|myworkdayjobs\.com|icims\.com|rippling\.com|dover\.com|homerun\.co|teamtailor\.com|personio\.de|personio\.com|join\.com|crunchbase\.com|techcrunch\.com|arxiv\.org|wikipedia\.org|apple\.com|discord\.gg|discord\.com|t\.me|loom\.com|docsend\.com)$/i;
 
 const ROLE_WORD =
   /\b(engineer|engineering|developer|dev|programmer|architect|sre|devops|founding|cto|scientist|designer|lead|manager|intern|roles?|positions?|hiring|swe|full[\s-]?stack|front[\s-]?end|back[\s-]?end|mobile|android|ios|staff|principal|head of)\b/i;
@@ -45,6 +45,8 @@ export type ParsedPost = {
   text: string;
   urls: string[];
   ats: AtsRef[];
+  /** ATS short links (grnh.se), followed by the resolver. */
+  shortLinks: string[];
   website?: string;
   emails: string[];
 };
@@ -140,9 +142,10 @@ function finishParse(post: HnPost, company: string, title: string, location: str
     const ref = atsFromUrl(u);
     if (ref) ats.set(boardKey(ref), ref);
   }
+  const shortLinks = [...new Set(urls.filter(isShortLink))].slice(0, 5);
   const website = urls.find(isCompanySite);
   const emails = [...new Set((text.match(EMAIL) ?? []).map((e) => e.toLowerCase()))].filter((e) => !/\.(png|jpe?g|gif|svg|webp)$/.test(e));
-  return { company, title: title.slice(0, 300), location, workplaceType, text, urls, ats: [...ats.values()], website, emails };
+  return { company, title: title.slice(0, 300), location, workplaceType, text, urls, ats: [...ats.values()], shortLinks, website, emails };
 }
 
 export function parsePost(post: HnPost): ParsedPost | null {
@@ -161,7 +164,8 @@ export function postToJob(post: HnPost, parsed: ParsedPost): NormalizedJobInput 
     companyWebsite: parsed.website ? originOf(parsed.website) : undefined,
     description: parsed.text,
     sourceUrl: HN_ITEM_URL(post.id),
-    applyUrl: atsPosting ?? careers ?? post.url ?? HN_ITEM_URL(post.id),
+    // The company's own link, as written: a posting, then a short link to one, then its careers page.
+    applyUrl: atsPosting ?? parsed.shortLinks[0] ?? careers ?? post.url ?? HN_ITEM_URL(post.id),
     location: parsed.location,
     workplaceType: parsed.workplaceType,
     publishedAt: post.createdAt,
@@ -179,6 +183,7 @@ export function postToLead(post: HnPost, parsed: ParsedPost): CompanyLead {
     name: parsed.company,
     website: parsed.website ? originOf(parsed.website) : undefined,
     ats: parsed.ats,
+    ...(parsed.shortLinks.length ? { shortLinks: parsed.shortLinks } : {}),
     evidenceUrl: HN_ITEM_URL(post.id),
     source: "hn",
     // A "Who is hiring" comment is written by the company's people (the

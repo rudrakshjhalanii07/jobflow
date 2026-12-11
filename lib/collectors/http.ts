@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { apiAllowedByRobots } from "@/lib/discovery/web";
 import { CollectorError, type CollectContext } from "./types";
 
 const USER_AGENT = "JobFlow (self-hosted job search CRM)";
@@ -21,6 +22,10 @@ export function parseConfig<T>(schema: z.ZodType<T>, raw: unknown, label: string
 
 /** GET a public JSON API, with clear errors for "not found" and other failures. */
 export async function getJson(url: string, ctx: CollectContext, notFound: string): Promise<unknown> {
+  // Every source respects its host's robots.txt, documented API or not.
+  if (!(await apiAllowedByRobots(url, ctx.fetch))) {
+    throw new CollectorError(`${new URL(url).host}/robots.txt does not allow JobFlow to read ${new URL(url).pathname}`);
+  }
   let response: Response;
   try {
     response = await ctx.fetch(url, {

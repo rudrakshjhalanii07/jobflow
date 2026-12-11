@@ -10,6 +10,8 @@ export type CompanyLead = {
   website?: string;
   /** ATS boards linked directly from the source. */
   ats: AtsRef[];
+  /** ATS short links in the source (grnh.se); the resolver follows them. */
+  shortLinks?: string[];
   /** Where the lead came from: the HN post or job story. */
   evidenceUrl: string;
   source: "hn";

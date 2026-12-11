@@ -101,8 +101,9 @@ describe("Greenhouse", () => {
       { board: "acme" },
       fakeFetch(200, { jobs: [GH_JOB, { id: 7, title: null }], meta: { total: 2 } }, seen),
     );
-    expect(seen).toEqual([greenhouseBoardUrl("acme")]);
-    expect(seen[0]).toContain("content=true");
+    // robots.txt first (once per host per process), then the board.
+    expect(seen.filter((u) => !u.endsWith("/robots.txt"))).toEqual([greenhouseBoardUrl("acme")]);
+    expect(greenhouseBoardUrl("acme")).toContain("content=true");
     expect(batch.jobs).toHaveLength(1);
     expect(batch.problems).toEqual([expect.stringContaining("Unreadable posting 7")]);
   });

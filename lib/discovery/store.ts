@@ -24,7 +24,8 @@ const leadKey = (name: string) => normalizeCompanyName(name) || name.toLowerCase
 // Leads
 // ---------------------------------------------------------------------------
 
-type Evidence = { source: string; url: string; posted_by_company: boolean; seen_at: string };
+/** `links`: ATS short links written in that source (grnh.se), kept so the resolver can follow them. */
+type Evidence = { source: string; url: string; posted_by_company: boolean; seen_at: string; links?: string[] };
 type Contacts = { authors?: string[]; emails?: string[] };
 
 /**
@@ -38,9 +39,10 @@ export async function upsertLeads(db: Db, userId: string, leads: CompanyLead[]):
     const k = leadKey(l.name);
     if (!k) continue;
     const prev = byKey.get(k);
-    if (!prev) byKey.set(k, { ...l, ats: [...l.ats] });
+    if (!prev) byKey.set(k, { ...l, ats: [...l.ats], shortLinks: [...(l.shortLinks ?? [])] });
     else {
       prev.ats.push(...l.ats);
+      prev.shortLinks = [...new Set([...(prev.shortLinks ?? []), ...(l.shortLinks ?? [])])];
       prev.website ??= l.website;
       prev.contacts = { author: prev.contacts.author ?? l.contacts.author, emails: [...prev.contacts.emails, ...l.contacts.emails] };
     }
@@ -61,7 +63,14 @@ export async function upsertLeads(db: Db, userId: string, leads: CompanyLead[]):
   const inserts: Database["public"]["Tables"]["company_leads"]["Insert"][] = [];
   let updated = 0;
   for (const [k, lead] of byKey) {
-    const evidence: Evidence = { source: lead.source, url: lead.evidenceUrl, posted_by_company: lead.postedByCompany, seen_at: now };
+    const links = [...new Set(lead.shortLinks ?? [])].slice(0, 5);
+    const evidence: Evidence = {
+      source: lead.source,
+      url: lead.evidenceUrl,
+      posted_by_company: lead.postedByCompany,
+      seen_at: now,
+      ...(links.length ? { links } : {}),
+    };
     const atsKeys = [...new Set(lead.ats.map(boardKey))];
     const row = existing.get(k);
     if (!row) {
@@ -78,25 +87,31 @@ export async function upsertLeads(db: Db, userId: string, leads: CompanyLead[]):
       } as Database["public"]["Tables"]["company_leads"]["Insert"]);
       continue;
     }
-    const oldEvidence = (Array.isArray(row.evidence) ? row.evidence : []) as unknown as Evidence[];
+    let oldEvidence = (Array.isArray(row.evidence) ? row.evidence : []) as unknown as Evidence[];
     const newEvidence = !oldEvidence.some((e) => e.url === evidence.url);
+    // The same post seen before short links were recorded: add them to its entry (nothing else changes).
+    const newLinks = !newEvidence && links.length > 0 && oldEvidence.some((e) => e.url === evidence.url && links.some((l) => !(e.links ?? []).includes(l)));
+    if (newLinks) {
+      oldEvidence = oldEvidence.map((e) => (e.url === evidence.url ? { ...e, links: [...new Set([...(e.links ?? []), ...links])].slice(0, 5) } : e));
+    }
     const newAts = atsKeys.filter((a) => !row.ats_keys.includes(a));
     const c = (row.contacts ?? {}) as Contacts;
     const authors = [...new Set([...(c.authors ?? []), ...(lead.contacts.author ? [lead.contacts.author] : [])])];
     const emails = [...new Set([...(c.emails ?? []), ...lead.contacts.emails])];
     const newContacts = authors.length !== (c.authors ?? []).length || emails.length !== (c.emails ?? []).length;
     const newWebsite = !row.website && lead.website;
-    if (!newEvidence && newAts.length === 0 && !newContacts && !newWebsite) continue;
+    if (!newEvidence && !newLinks && newAts.length === 0 && !newContacts && !newWebsite) continue;
     const patch: Database["public"]["Tables"]["company_leads"]["Update"] = { last_seen_at: now };
     if (newEvidence) patch.evidence = [...oldEvidence, evidence].slice(-20) as unknown as Json as NonNullable<Json>;
+    else if (newLinks) patch.evidence = oldEvidence as unknown as Json as NonNullable<Json>;
     if (newAts.length) patch.ats_keys = [...row.ats_keys, ...newAts];
     if (newContacts) patch.contacts = { authors, emails };
     if (newWebsite) {
       patch.website = lead.website!;
       patch.domain = domainFromUrl(lead.website);
     }
-    // New board links or a site to scan: look again soon.
-    if ((newAts.length || newWebsite) && row.status !== "new") patch.next_check_at = now;
+    // New board links, short links to follow or a site to scan: look again soon.
+    if ((newAts.length || newLinks || newWebsite) && row.status !== "new") patch.next_check_at = now;
     const { error } = await db.from("company_leads").update(patch).eq("id", row.id);
     if (error) console.error("[discovery] lead update failed", error.message);
     else updated++;
@@ -133,6 +148,7 @@ export function leadFromRow(row: LeadRow): CompanyLead {
     name: row.name,
     website: row.website ?? undefined,
     ats: row.ats_keys.map(parseBoardKey).filter((r): r is AtsRef => r !== null),
+    shortLinks: [...new Set(evidence.flatMap((e) => e.links ?? []))].slice(0, 5),
     evidenceUrl: last?.url ?? "",
     source: "hn",
     postedByCompany: evidence.some((e) => e.posted_by_company),

@@ -87,6 +87,20 @@ export function atsFromUrl(input: string): AtsRef | null {
   return null;
 }
 
+/**
+ * An ATS's own link shortener: grnh.se is Greenhouse's. It redirects to one
+ * posting, on the Greenhouse board or on the company's own careers page, so
+ * the board (or the company site) is only known after following it.
+ */
+export function isShortLink(input: string): boolean {
+  try {
+    const url = new URL(input.trim());
+    return /^(www\.)?grnh\.se$/i.test(url.hostname) && /^\/[A-Za-z0-9]{4,}\/?$/.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
+
 export function isAtsUrl(input: string): boolean {
   return atsFromUrl(input) !== null;
 }

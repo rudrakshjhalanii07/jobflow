@@ -616,6 +616,101 @@ Remaining / follow-ups (not in M2 scope):
 Ashby, HN discovery, Gmail alerts, contacts). The original list below is kept
 for history; steps 1 and 2 are done.
 
+#### Broader board coverage (from 2026-12-11)
+
+Goal: more companies and relevant, eligible jobs from public, permitted
+sources, without rebuilding the pipeline (collection, screening, dedup,
+`job_sightings`, matching stay as they are) and without a flood of
+irrelevant listings.
+
+**Survey first (2026-12-11, read-only).** The 161 companies discovery had
+found without a readable board were checked: the links in their HN post,
+their homepage and careers page (static HTML, one careers link per site).
+
+| What they use | Companies |
+|---|---|
+| Greenhouse short links (grnh.se) never followed | 4 |
+| Workday | 4 |
+| YC Work at a Startup | 4 |
+| Notion page | 4 |
+| Workable | 3 |
+| Wellfound | 2 |
+| SmartRecruiters, Recruitee, Rippling, Deel, Homerun, join.com | 1 each |
+| Personio, BambooHR, Pinpoint, Breezy | 0 |
+| No ATS visible: own careers page (often JavaScript), email-only post, or unreadable site (15) | ~130 |
+
+So most of them use their own page or email, not another ATS: the earlier
+"78% use an ATS JobFlow can't read" was wrong. HN skews to startups;
+Personio, Recruitee and SmartRecruiters matter more for European and
+enterprise companies, which a broader lead source would bring.
+
+**Owner decisions (2026-12-11).**
+
+- JobFlow respects robots.txt and access restrictions everywhere, for
+  documented APIs too. **SmartRecruiters is skipped**: its Posting API is
+  documented as usable without authentication, but
+  `api.smartrecruiters.com/robots.txt` allows `/v1/companies/` to
+  LinkedInBot only and disallows `/` for every other agent, and no
+  published SmartRecruiters policy covers third-party use of public
+  postings. Reconsider only if its documentation and terms establish it.
+- Workday is not built: its careers-site JSON (`/wday/cxs/...`) is an
+  undocumented internal endpoint. BambooHR (no public endpoint), Pinpoint
+  and Breezy (feeds only described by third parties) and Rippling
+  (undocumented) wait.
+- Recruitee: its offers JSON API needs an employer-issued token from
+  10 Feb 2027, an employer credential, so only its public XML feed is used.
+- Order: (1) fix the resolver's short-link gap, (2) Workable, measured on
+  real boards, (3) Recruitee, (4) Personio. No paid services.
+
+**Stage 1: short links and robots.txt for API hosts (2026-12-11).**
+
+- **robots.txt for every API request.** The careers-page scan already
+  respected robots.txt; ATS and HN API calls did not check it.
+  `apiAllowedByRobots` (`lib/discovery/web.ts`) now gates `getJson` in
+  `lib/collectors/http.ts` (every adapter, board verification) and in the
+  link check: one robots.txt read per host, cached 12 h (10 min when it
+  couldn't be read), RFC 9309 reading (4xx = no rules, 5xx/network = disallow
+  all). A disallowed board fails its run with a clear message. Checked
+  against the live hosts: Greenhouse (`Disallow: /embed/`), Lever (allow),
+  Ashby (401 = no rules), HN Algolia (404) and the HN Firebase API (allows
+  `*.json`) all allow what JobFlow requests, so no working source changes.
+- **Greenhouse short links (grnh.se).** Four companies' posts link only
+  grnh.se, which the parser took for the company's website: the resolver
+  then scanned grnh.se and guessed the slug "grnh". Now:
+  - grnh.se (and deel.com, indeed.com, myworkdaysite.com, pastebin.com) are
+    never a company's site;
+  - short links are kept on the lead (`company_leads.evidence[].links`, in
+    the existing jsonb: no migration) and the HN job's apply link is the
+    short link the company wrote, not the HN post;
+  - the resolver reads each short link's redirect (one request, no
+    following, robots.txt respected, at most 3 per lead). A board there
+    counts as the company's own link (same as an ATS link in its post); the
+    company's own site there becomes the site to scan;
+  - a stored website that isn't the company's own (the old grnh.se values)
+    is ignored when resolving; the stored lead is not changed;
+  - a lead seen again whose post has short links gains them in that post's
+    evidence entry and is queued for resolving (additive only);
+  - the link check follows a short apply link to the posting and judges
+    that posting (closed when Greenhouse no longer has it).
+- Tests: 10 new (`lib/discovery/short-links.test.ts`), 210 in total.
+
+Real check (read-only, owner's profile, 2026-12-11), the four grnh.se leads:
+
+| Company | Short link leads to | Result |
+|---|---|---|
+| Baton | `greenhouse:baton` | dormant: 2 postings, 1 kept (relevance relevant, eligibility unclear), 0 relevant and open |
+| Peregrine | `greenhouse:peregrinetechnologies` | dormant: 56 postings, 21 kept (all eligibility unclear: US offices), 0 relevant and open |
+| Rangeview | `greenhouse:rangeviewinc` | active: 18 postings, 10 kept, 1 relevant and open: an on-site El Segundo role, eligibility *likely* on the **abroad** route (relocation help offered, sponsorship not stated), so it lands in the Abroad tab |
+| Coveo | its own careers page | no board found (its Greenhouse listing loads with JavaScript) |
+
+Net: 3 boards found, 1 activated; no new job in the default view. Peregrine's
+lead name was parsed from a post that opens with a sentence ("Backed by
+Sequoia Capital, Peregrine is ..."); the board name still matched.
+Corrections to the survey: Monumental, Autonomous (atg.science) and
+EasyPost were not misses: their boards were found and dropped (nothing
+relevant and open, or no postings). The 9 leads still `new` are waiting
+for the first daily discovery run (03:41 UTC).
+
 #### Automated discovery, Phases 2 and 3: boards and discovery (live and deployed 2026-12-10)
 
 Built:
@@ -690,8 +785,9 @@ get `closed_at` (see Collectors → Closing). No migration: the column already
 existed. Checked read-only against live: 99 board jobs, none missing from
 their board's latest run; the 84 HN jobs are out of scope.
 
-Next: broader coverage (78% of companies found use an ATS JobFlow can't read yet,
-or their own pages).
+Next: broader coverage. (The "78% use an ATS JobFlow can't read" written
+here earlier was wrong: see "Broader board coverage" above for what those
+companies actually use.)
 
 #### Automated discovery, Phase 1: eligibility (live, 2026-12-09; backfill pending)
 

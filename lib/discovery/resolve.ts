@@ -8,12 +8,13 @@
 
 import { normalizeCompanyName } from "@/lib/ingestion/normalize";
 import type { NormalizedJobInput } from "@/lib/ingestion/schema";
-import { boardKey, slugGuesses, type AtsRef, type AtsType } from "./ats";
+import { atsFromUrl, boardKey, slugGuesses, type AtsRef, type AtsType } from "./ats";
 import { scanCompanySite } from "./careers";
+import { isCompanySite } from "./hn";
 import type { Screening } from "./screen";
 import type { CompanyLead } from "./types";
 import { decide, verifyBoard, type FoundVia, type Verification } from "./verify";
-import type { WebContext } from "./web";
+import { fetchRedirect, type WebContext } from "./web";
 
 export type LeadResolution = {
   lead: CompanyLead;
@@ -31,9 +32,15 @@ export function mergeLeads(leads: CompanyLead[]): CompanyLead[] {
     const key = normalizeCompanyName(lead.name) || lead.name.toLowerCase();
     const prev = byName.get(key);
     if (!prev) {
-      byName.set(key, { ...lead, ats: [...lead.ats], contacts: { ...lead.contacts, emails: [...lead.contacts.emails] } });
+      byName.set(key, {
+        ...lead,
+        ats: [...lead.ats],
+        shortLinks: [...(lead.shortLinks ?? [])],
+        contacts: { ...lead.contacts, emails: [...lead.contacts.emails] },
+      });
       continue;
     }
+    prev.shortLinks = [...new Set([...(prev.shortLinks ?? []), ...(lead.shortLinks ?? [])])];
     const keys = new Set(prev.ats.map(boardKey));
     for (const r of lead.ats) if (!keys.has(boardKey(r))) prev.ats.push(r);
     prev.website ??= lead.website;
@@ -42,14 +49,20 @@ export function mergeLeads(leads: CompanyLead[]): CompanyLead[] {
   return [...byName.values()];
 }
 
+/** Short links followed per lead: a company's links usually all point at one board. */
+const MAX_SHORT_LINKS = 3;
+
 export async function resolveLead(
-  lead: CompanyLead,
+  input: CompanyLead,
   web: WebContext,
   screen: (job: NormalizedJobInput) => Screening | null,
   options: { guess?: boolean } = {},
 ): Promise<LeadResolution> {
   const steps: string[] = [];
   const boards: Verification[] = [];
+  // A stored "website" that is not the company's own (an older parse kept grnh.se) is not scanned or recorded.
+  const lead: CompanyLead = { ...input, website: input.website && isCompanySite(input.website) ? input.website : undefined };
+  if (input.website && !lead.website) steps.push(`ignored ${new URL(input.website).hostname}: not the company's own site`);
   const tried = new Set<string>();
   const ctx = { fetch: web.fetch, timeoutMs: web.timeoutMs * 2 };
 
@@ -63,8 +76,30 @@ export async function resolveLead(
     steps.push(`${key}: ${v.decision}${v.error ? ` (${v.error})` : ` (${v.postings} postings, ${v.strong} relevant and open)`}`);
   };
 
-  // 1. Links in the company's own post.
-  for (const ref of lead.ats) await verify(ref, { method: "hn_post", url: lead.evidenceUrl, postedByCompany: lead.postedByCompany });
+  // 0. Short links in the company's own post (grnh.se): where they lead is a board, or the company's own site.
+  const viaShort: AtsRef[] = [];
+  for (const link of (lead.shortLinks ?? []).slice(0, MAX_SHORT_LINKS)) {
+    const target = await fetchRedirect(link, web);
+    if (!target) {
+      steps.push(`${link}: not followed (no redirect, robots.txt or unreachable)`);
+      continue;
+    }
+    const ref = atsFromUrl(target);
+    if (ref) {
+      steps.push(`${link} -> ${boardKey(ref)}`);
+      if (!lead.ats.some((r) => boardKey(r) === boardKey(ref)) && !viaShort.some((r) => boardKey(r) === boardKey(ref))) viaShort.push(ref);
+      break;
+    }
+    if (isCompanySite(target)) {
+      steps.push(`${link} -> the company's own site (${new URL(target).hostname})`);
+      lead.website ??= new URL(target).origin;
+      break;
+    }
+    steps.push(`${link} -> ${new URL(target).hostname} (not a board or company site)`);
+  }
+
+  // 1. Links in the company's own post (a short link written there counts as the post's own link).
+  for (const ref of [...lead.ats, ...viaShort]) await verify(ref, { method: "hn_post", url: lead.evidenceUrl, postedByCompany: lead.postedByCompany });
 
   // 2. The company's own site.
   if (lead.website && !boards.some((b) => b.decision === "active")) {

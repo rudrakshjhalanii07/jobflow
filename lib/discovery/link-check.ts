@@ -12,8 +12,8 @@
 // role. A check that can't be made (network, robots.txt, 5xx) is "unknown"
 // and changes nothing. The verdict rules are pure; `checkHnJob` fetches.
 
-import { atsFromUrl, decodeEntities } from "./ats";
-import { fetchStatus, type WebContext } from "./web";
+import { atsFromUrl, decodeEntities, isShortLink } from "./ats";
+import { apiAllowedByRobots, fetchRedirect, fetchStatus, type WebContext } from "./web";
 
 export type LinkVerdict = {
   verdict: "closed" | "link_broken" | "open" | "unknown";
@@ -118,6 +118,8 @@ export type LinkCheckContext = {
 };
 
 async function getJson(url: string, ctx: LinkCheckContext): Promise<{ status: number; body: unknown } | null> {
+  // Not allowed by robots.txt: the check can't be made ("unknown").
+  if (!(await apiAllowedByRobots(url, ctx.fetch))) return null;
   try {
     const res = await ctx.fetch(url, {
       headers: { accept: "application/json", "user-agent": USER_AGENT },
@@ -181,9 +183,14 @@ export async function checkHnJob(
   let link: LinkVerdict | null = null;
   const url = job.apply_url;
   if (url && !/news\.ycombinator\.com\/item/.test(url) && /^https?:\/\//i.test(url)) {
-    const posting = atsPostingFromUrl(url);
-    if (posting) link = await postingVerdict(posting, url, ctx);
-    else link = pageVerdict(url, (await fetchStatus(url, ctx.web))?.status ?? null);
+    // A short link (grnh.se) is judged by the posting it points at.
+    const target = isShortLink(url) ? await fetchRedirect(url, ctx.web) : url;
+    if (!target) link = { verdict: "unknown", reason: "The short apply link couldn't be followed." };
+    else {
+      const posting = atsPostingFromUrl(target);
+      if (posting) link = await postingVerdict(posting, target, ctx);
+      else link = pageVerdict(target, (await fetchStatus(target, ctx.web))?.status ?? null);
+    }
   }
   return { hn, link, result: combine(hn, link) };
 }
