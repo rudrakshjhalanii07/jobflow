@@ -5,6 +5,7 @@ import { domainFromUrl, normalizeCompanyName } from "@/lib/ingestion/normalize";
 import { boardKey, boardUrl, parseBoardKey, type AtsRef } from "./ats";
 import type { LeadResolution } from "./resolve";
 import type { Screening } from "./screen";
+import { resurfaceReason, type RejectedSnapshot } from "./resurface";
 import type { CompanyLead } from "./types";
 import type { BoardStatus, FoundVia, Verification } from "./verify";
 
@@ -211,11 +212,14 @@ function viaJson(v: Verification, via: FoundVia | null, lead: CompanyLead): Json
   } as Json;
 }
 
-export type BoardOutcome = { key: string; status: BoardStatus; change: "created" | "upgraded" | "refreshed" | "kept" };
+export type BoardOutcome = { key: string; status: BoardStatus; change: "created" | "upgraded" | "refreshed" | "kept" | "resurfaced"; reason?: string };
 
 /**
- * Store a verified board. Never touches a board the owner paused or rejected,
- * and never lowers a board's status: active > review > dormant.
+ * Store a verified board. Never touches a board the owner paused, never
+ * lowers a board's status (active > review > dormant). A rejected board
+ * stays rejected unless it has new evidence or materially different roles
+ * (`resurfaceReason`); then it goes back to review, never further. Its stored
+ * evidence is what the owner rejected, so it is not refreshed while rejected.
  */
 export async function upsertBoard(db: Db, userId: string, lead: CompanyLead, v: Verification): Promise<BoardOutcome | null> {
   if (v.decision === "discard") return null;
@@ -229,7 +233,7 @@ export async function upsertBoard(db: Db, userId: string, lead: CompanyLead, v: 
 
   const { data: existing, error } = await db
     .from("source_configs")
-    .select("id, status")
+    .select("id, status, discovered_via")
     .eq("user_id", userId)
     .eq("board_key", v.key)
     .maybeSingle();
@@ -274,7 +278,35 @@ export async function upsertBoard(db: Db, userId: string, lead: CompanyLead, v: 
     return { key: v.key, status, change: "created" };
   }
 
-  if (existing.status === "paused" || existing.status === "rejected") return { key: v.key, status: existing.status as BoardStatus, change: "kept" };
+  if (existing.status === "paused") return { key: v.key, status: existing.status as BoardStatus, change: "kept" };
+  if (existing.status === "rejected") {
+    const reason = resurfaceReason(existing.discovered_via as RejectedSnapshot | null, v);
+    if (!reason) {
+      // Only the re-check bookkeeping changes; the rejected evidence and the decision stay.
+      const { error: upError } = await db.from("source_configs").update({ verified_at: now, stats: common.stats }).eq("id", existing.id);
+      if (upError) throw new Error(`Could not update board ${v.key}: ${upError.message}`);
+      return { key: v.key, status: existing.status as BoardStatus, change: "kept" };
+    }
+    const rejected = existing.discovered_via as { examples?: unknown; signals?: unknown } | null;
+    const { error: upError } = await db
+      .from("source_configs")
+      .update({
+        ...common,
+        status: "review",
+        discovered_via: { ...(common.discovered_via as Record<string, Json>), resurfaced: { reason, at: now, rejected: { examples: rejected?.examples ?? null, signals: rejected?.signals ?? null } } } as Json,
+      })
+      .eq("id", existing.id)
+      .eq("status", "rejected");
+    if (upError) throw new Error(`Could not update board ${v.key}: ${upError.message}`);
+    await db.from("activity_log").insert({
+      user_id: userId,
+      entity_type: "source",
+      entity_id: existing.id,
+      action: "source.resurfaced",
+      details: { from: "rejected", to: "review", board_key: v.key, reason },
+    });
+    return { key: v.key, status: "review", change: "resurfaced", reason };
+  }
   const upgrade = (RANK[status] ?? 0) > (RANK[existing.status] ?? 0);
   const { error: upError } = await db
     .from("source_configs")
@@ -307,14 +339,18 @@ export async function ensureHnSource(db: Db, userId: string): Promise<{ id: stri
   return ins.data;
 }
 
-/** Dormant boards verified more than 30 days ago: re-check them. */
+/**
+ * Dormant and rejected boards verified more than 30 days ago: re-check them
+ * (a dormant one may have opened a relevant role; a rejected one may now
+ * qualify to be suggested again).
+ */
 export async function loadDormantDue(db: Db, userId: string, limit: number) {
   const cutoff = new Date(Date.now() - 30 * DAY).toISOString();
   const { data, error } = await db
     .from("source_configs")
     .select("id, board_key, config, company_id, discovered_via")
     .eq("user_id", userId)
-    .eq("status", "dormant")
+    .in("status", ["dormant", "rejected"])
     .not("board_key", "is", null)
     .lte("verified_at", cutoff)
     .limit(limit);

@@ -837,10 +837,55 @@ discovery: HN leads brought 1 Recruitee company and no Personio company.
 | `personio:1komma5grad` | 356 | 253 (mostly German-titled roles the matcher sends to review) | 0 |
 | `personio:tado` | 0 (empty feed) | 0 | 0 |
 
-Every posting read and validated (0 problems). Observations, not changed:
-Personio gives no country, so eligibility stays unclear for on-site roles;
-German titles ("(m/w/d)") pass the title gate as "review", so a large German
-board would fill the review queue if it were ever activated.
+Every posting read and validated (0 problems). The 253 kept on 1KOMMA5°
+turned out to be an adapter bug, fixed below.
+
+**Follow-up fixes (2026-12-11).**
+
+- **Personio text in one language only.** `?language=en` returns a German-only
+  position without its description (316 of 355 on 1KOMMA5°); the plain feed
+  (the company's default language) returns an English-only one without
+  (Personio's own board: 40 KB instead of 518 KB). With no text the matcher
+  could only say "review", which caused the 253 kept above (231 of them
+  "not enough description"). The adapter now reads the English feed and,
+  only when some positions came without text, the default-language feed,
+  filling those by position id. If that second feed fails, the English
+  result stands with a note. 1KOMMA5°: 253 kept -> 23, nearly all
+  engineering roles.
+- **German titles (matching rules v3).** "Softwareentwickler (m/w/d)" named
+  no role the title gate knew, so it was capped at review however well it
+  matched; "Anlagenmechaniker", "Bauleiter", "Vertrieb" fell through to the
+  description. The gate now reads German engineering roles (Entwickler,
+  Programmierer, Informatiker; not a business, project or product
+  "Entwickler") and other roles (trades, sales, accounting, project lead,
+  apprenticeships). Checked on the owner's 203 stored jobs: no title changes
+  kind. `RULE_VERSION` 3: the next discovery run re-screens screened
+  postings; stored jobs are re-matched only when Settings are saved.
+- **German places (eligibility rules v3).** The geo list already had
+  Germany's biggest cities, so "Berlin: in Germany; no visa sponsorship
+  mentioned" was already right; smaller offices ("Göttingen") and German
+  country names ("Spanien") were "couldn't tell which country". Added
+  Germany's larger cities and German names of nearby countries. Left out on
+  purpose: Münster (an Irish province too), Freiburg (Fribourg,
+  Switzerland), Potsdam (New York), Halle and Essen (ordinary words). Small
+  towns stay unclear. Checked on the owner's 203 stored jobs: no verdict or
+  route changes. `ELIGIBILITY_RULE_VERSION` 3.
+- **Rejected boards can come back** (`lib/discovery/resurface.ts`), as the
+  owner asked on 2026-12-10: only on new evidence or materially different
+  roles, and only to review, never straight to active. A rejected board's
+  stored evidence is never refreshed while it stays rejected, so it is what
+  the owner rejected; a re-check compares against it. New evidence: an
+  identity signal the rejected board lacked (the company's own site or post
+  now links it, or the board's name now matches). Different roles: a
+  relevant role open to the owner in a different place (other countries, or
+  remote where the rejected roles were on-site) or with a better
+  eligibility verdict; a new title in the same office does not count.
+  Nothing relevant and open: stays rejected. Rejected boards are re-checked
+  monthly with the dormant ones (only `verified_at` and `stats` change). A
+  board that comes back keeps the rejected evidence in
+  `discovered_via.resurfaced`, logs `source.resurfaced` in the activity
+  log, and shows the reason on the Sources page. No migration.
+- Tests: 9 new, 251 in total.
 
 #### Automated discovery, Phases 2 and 3: boards and discovery (live and deployed 2026-12-10)
 

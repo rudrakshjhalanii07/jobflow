@@ -61,14 +61,24 @@ export const ENGINEERING_TITLE =
   /\b(developers?|devs?|engineers?|engineering|full[\s-]?stack|front[\s-]?end|back[\s-]?end|software|programmers?|sde|swe|web|mobile|android|ios|devops|sre|architect|cto|tech(nical)? lead|coder|hacker)\b/i;
 export const OTHER_ROLE_TITLE =
   /\b(sales|account (executive|manager|director)|sdr|bdr|business development|customer success|customer support|support (specialist|agent|representative|associate)|marketing|marketer|recruit(er|ing)|talent|people (partner|operations|ops)|human resources|hr|finance|financial|accountant|accounting|controller|bookkeep\w*|legal|counsel|lawyer|paralegal|compliance|office manager|executive assistant|chief of staff|product manager|program manager|project manager|product owner|head of product|vp,? (of )?product|product lead|designer|ux researcher|researcher|analyst|copywriter|writer|content|community|partnerships?|strategy|operations|specialist|investor|underwriter|actuary|nurse|physician|clinician|technician|scientist)\b/i;
+/**
+ * German titles. Compounds carry the role at the end ("Softwareentwickler",
+ * "Anlagenmechaniker"), so these match inside words. A business or project
+ * "Entwickler" is not a software developer. Umlauts are spelled both ways.
+ */
+export const GERMAN_ENGINEERING_TITLE =
+  /(?<![a-zäöüß])(?!(?:gesch(?:ä|ae)fts|business|personal|organisations|vertriebs|immobilien|projekt|produkt|marken|standort)entwickler)[a-zäöüß]*(?:entwickler|programmierer|informatiker|softwareingenieur|softwarearchitekt)/i;
+export const GERMAN_OTHER_TITLE =
+  /(?<![a-zäöüß])[a-zäöüß]*(?:vertrieb|verk(?:ä|ae)ufer|kundenberat|kundenservice|kundenbetreu|buchhalt|steuerfach|lohnbuchhalt|personalreferent|personalsachbearbeit|eink(?:ä|ae)ufer|elektriker|elektroniker|mechaniker|mechatroniker|monteur|bauleit|handwerk|disponent|sachbearbeit|kaufmann|kauffrau|kaufleute|assistenz|lagerist|lagermitarbeit|berufskraftfahrer|projektleit|projektkoordinat|auftragsmanagement|ausbildung zu(?:m|r))/i;
+
 /** Titles that name no particular role: multi-role posts, "join us". */
 const GENERIC_TITLE = /\b(open roles?|multiple roles|various roles|several roles|roles|positions|we'?re hiring|hiring|join (us|the team))\b/i;
 
 export type TitleKind = "engineering" | "other" | "generic" | "unknown";
 export function titleKind(title: string): TitleKind {
   if (!title.trim()) return "generic";
-  if (ENGINEERING_TITLE.test(title)) return "engineering";
-  if (OTHER_ROLE_TITLE.test(title)) return "other";
+  if (ENGINEERING_TITLE.test(title) || GERMAN_ENGINEERING_TITLE.test(title)) return "engineering";
+  if (OTHER_ROLE_TITLE.test(title) || GERMAN_OTHER_TITLE.test(title)) return "other";
   if (GENERIC_TITLE.test(title)) return "generic";
   return "unknown";
 }

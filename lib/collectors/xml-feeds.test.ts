@@ -8,7 +8,7 @@ import { clearApiRobotsCache, newWebContext } from "@/lib/discovery/web";
 import { boardKey as closingKey } from "./closing";
 import { joinLocations } from "./http";
 import { adapterFor } from "./index";
-import { personio, personioBoardName, personioEmployment, personioFeedUrl, readPersonioFeed } from "./personio";
+import { personio, personioBoardName, personioDefaultFeedUrl, personioEmployment, personioFeedUrl, readPersonioFeed } from "./personio";
 import { readRecruiteeFeed, recruitee, recruiteeEmployment, recruiteeFeedUrl, recruiteeTime } from "./recruitee";
 import { CollectorError } from "./types";
 import { child, parseXml, textOf, toPlain, XmlError } from "./xml";
@@ -279,6 +279,28 @@ describe("Personio adapter", () => {
     expect(personioEmployment("intern", "full-time")).toBe("internship");
     expect(personioEmployment("fixed_term", "full-time")).toBe("contract");
     expect(personioEmployment("permanent", "full-or-part-time")).toBeUndefined();
+  });
+
+  it("fills German-only positions from the default-language feed, with one extra request only when needed", async () => {
+    const position = (id: string, text: string) =>
+      `<position><id>${id}</id><name>Softwareentwickler (m/w/d)</name><office>Hamburg</office>${text ? `<jobDescriptionCombined><![CDATA[${text}]]></jobDescriptionCombined>` : "<jobDescriptions></jobDescriptions>"}</position>`;
+    const english = `<workzag-jobs>${position("1", "<p>English text with TypeScript.</p>")}${position("2", "")}</workzag-jobs>`;
+    const german = `<workzag-jobs>${position("1", "")}${position("2", "<p>Wir entwickeln mit TypeScript.</p>")}</workzag-jobs>`;
+    const seen: string[] = [];
+    const f = routes({ [personioFeedUrl("acme")]: { body: english }, [personioDefaultFeedUrl("acme")]: { body: german } }, seen);
+    const batch = await personio.collect({ company: "acme" }, { fetch: f });
+    expect(batch.jobs.map((j) => j.descriptionHtml)).toEqual(["<p>English text with TypeScript.</p>", "<p>Wir entwickeln mit TypeScript.</p>"]);
+    expect(seen.filter((u) => !u.endsWith("/robots.txt"))).toEqual([personioFeedUrl("acme"), personioDefaultFeedUrl("acme")]);
+
+    const allEnglish = routes({ [personioFeedUrl("en")]: { body: `<workzag-jobs>${position("1", "<p>x</p>")}</workzag-jobs>` } }, (seen.length = 0, seen));
+    await personio.collect({ company: "en" }, { fetch: allEnglish });
+    expect(seen.filter((u) => !u.endsWith("/robots.txt"))).toEqual([personioFeedUrl("en")]);
+
+    // The second feed failing doesn't fail the board: the English result stands, with a note.
+    const half = routes({ [personioFeedUrl("half")]: { body: english } });
+    const partial = await personio.collect({ company: "half" }, { fetch: half, retryDelaysMs: [] });
+    expect(partial.jobs).toHaveLength(2);
+    expect(partial.problems).toEqual([expect.stringMatching(/^1 positions have no English text/)]);
   });
 
   it("reads an empty board and refuses a page that isn't the feed", async () => {

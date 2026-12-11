@@ -10,7 +10,12 @@ import { child, children, parseXml, textOf, toPlain, XmlError, type XmlNode } fr
  * Personio's public XML job feed (no key), the one Personio documents for
  * listing a company's published positions on other sites:
  *   GET https://{company}.jobs.personio.de/xml?language=en
- * (the same feed answers on jobs.personio.com). robots.txt on both hosts
+ * (the same feed answers on jobs.personio.com). A position written in one
+ * language only has its text in that language's feed: `?language=en` leaves
+ * a German-only posting without a description, the plain feed (the
+ * company's default language) leaves an English-only one without. So the
+ * English feed is read first and, when some positions came without text,
+ * the default-language feed fills them in (a second request, only then). robots.txt on both hosts
  * allows everything. One answer holds every position (no pagination). An
  * unknown company answers 404; a company with nothing open, an empty list.
  * Personio's authenticated API is employer-only and is never used.
@@ -27,6 +32,11 @@ export type PersonioConfig = z.infer<typeof personioConfigSchema>;
 
 export function personioFeedUrl(company: string): string {
   return `https://${encodeURIComponent(company.toLowerCase())}.jobs.personio.de/xml?language=en`;
+}
+
+/** The feed in the company's default language (often German). */
+export function personioDefaultFeedUrl(company: string): string {
+  return `https://${encodeURIComponent(company.toLowerCase())}.jobs.personio.de/xml`;
 }
 
 export function personioPositionUrl(company: string, id: string): string {
@@ -61,7 +71,13 @@ function descriptionOf(position: XmlNode): string | undefined {
 }
 
 /** Map one `<position>` to the normalized job. Pure. */
-export function mapPersonioPosition(position: XmlNode, config: PersonioConfig, boardName?: string | null): NormalizedJobInput {
+export function mapPersonioPosition(
+  position: XmlNode,
+  config: PersonioConfig,
+  boardName?: string | null,
+  /** The text from the other language's feed, used when this one has none. */
+  fallbackDescription?: string,
+): NormalizedJobInput {
   const id = textOf(position, "id");
   const title = textOf(position, "name");
   if (!id || !/^\d+$/.test(id) || !title) throw new CollectorError("a position without id or name");
@@ -83,7 +99,7 @@ export function mapPersonioPosition(position: XmlNode, config: PersonioConfig, b
     externalId: id,
     title,
     companyName: config.companyName ?? boardName?.trim() ?? config.company,
-    descriptionHtml: descriptionOf(position),
+    descriptionHtml: descriptionOf(position) ?? fallbackDescription,
     sourceUrl: personioPositionUrl(config.company, id),
     applyUrl: textOf(position, "applyUrl") ?? personioPositionUrl(config.company, id),
     // Personio gives office names only (cities, or "Remote"); no country.
@@ -116,8 +132,7 @@ export function personioBoardName(subcompanies: string[], company: string): stri
   return ranked.find((name) => namesMatch(name, company)) ?? ranked[0] ?? null;
 }
 
-/** Every position in a Personio feed, and the company name it reports. Pure. */
-export function readPersonioFeed(xml: string, config: PersonioConfig): { jobs: NormalizedJobInput[]; problems: string[]; boardName: string | null } {
+function parseFeed(xml: string): XmlNode {
   let root: XmlNode;
   try {
     root = parseXml(xml);
@@ -125,7 +140,30 @@ export function readPersonioFeed(xml: string, config: PersonioConfig): { jobs: N
     throw new CollectorError(`Personio's feed could not be read${e instanceof XmlError ? `: ${e.message}` : ""}`);
   }
   if (root.name !== "workzag-jobs") throw new CollectorError("Personio answered in an unexpected shape (no <workzag-jobs> list)");
-  const positions = children(root, "position");
+  return root;
+}
+
+/** Each position's text in a feed, by position id. Pure. */
+export function personioDescriptions(xml: string): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const position of children(parseFeed(xml), "position")) {
+    const id = textOf(position, "id");
+    const text = descriptionOf(position);
+    if (id && text) out.set(id, text);
+  }
+  return out;
+}
+
+/**
+ * Every position in a Personio feed, and the company name it reports.
+ * `fallback` holds texts from the other language's feed, by id. Pure.
+ */
+export function readPersonioFeed(
+  xml: string,
+  config: PersonioConfig,
+  fallback?: Map<string, string>,
+): { jobs: NormalizedJobInput[]; problems: string[]; boardName: string | null } {
+  const positions = children(parseFeed(xml), "position");
   const boardName = personioBoardName(
     positions.map((p) => textOf(p, "subcompany")).filter((s): s is string => Boolean(s)),
     config.company,
@@ -134,7 +172,7 @@ export function readPersonioFeed(xml: string, config: PersonioConfig): { jobs: N
   const problems: string[] = [];
   for (const position of positions) {
     try {
-      jobs.push(mapPersonioPosition(position, config, boardName));
+      jobs.push(mapPersonioPosition(position, config, boardName, fallback?.get(textOf(position, "id") ?? "")));
     } catch (e) {
       problems.push(`Unreadable position ${textOf(position, "id") ?? "(no id)"}: ${e instanceof Error ? e.message : "invalid"}`);
     }
@@ -154,6 +192,18 @@ export const personio: SourceAdapter = {
       ctx,
       `Personio company "${config.company}" was not found. Use the name from <company>.jobs.personio.de.`,
     );
-    return readPersonioFeed(xml, config);
+    const english = readPersonioFeed(xml, config);
+    if (english.jobs.every((j) => j.descriptionHtml)) return english;
+    // Some positions are written in another language only: their text is in the default-language feed.
+    try {
+      const other = await getXml(personioDefaultFeedUrl(config.company), ctx, `Personio company "${config.company}" was not found.`);
+      return readPersonioFeed(xml, config, personioDescriptions(other));
+    } catch (e) {
+      const missing = english.jobs.filter((j) => !j.descriptionHtml).length;
+      return {
+        ...english,
+        problems: [...english.problems, `${missing} positions have no English text and the default-language feed could not be read: ${e instanceof Error ? e.message : String(e)}`],
+      };
+    }
   },
 };

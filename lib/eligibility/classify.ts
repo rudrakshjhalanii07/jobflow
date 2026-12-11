@@ -27,8 +27,12 @@ import { ELIGIBILITY, RELOCATION, ROUTES, type Eligibility, type Relocation, typ
 import { countryProse, describePlaces, emptyPlaces, fold, hasPlaces, placesInclude, type Places } from "./geo";
 import { extractSignals, type EligibilityJob, type EligibilitySignals, type LocationOption } from "./extract";
 
-/** Bump when a rule changes, so stored verdicts can be told apart. */
-export const ELIGIBILITY_RULE_VERSION = 2;
+/**
+ * Bump when a rule changes, so stored verdicts can be told apart.
+ * 3 (2026-12-11): more German cities, and German names of countries
+ * ("Spanien", "Schweiz"), for boards that list offices by city alone.
+ */
+export const ELIGIBILITY_RULE_VERSION = 3;
 
 export { ELIGIBILITY, RELOCATION, ROUTES, type Eligibility, type Relocation, type Route };
 

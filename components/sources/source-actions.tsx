@@ -10,7 +10,7 @@ const DONE: Record<string, string> = {
   approve: "Approved: collected from the next run",
   resume: "Resumed",
   pause: "Paused",
-  reject: "Rejected: it won't be suggested again",
+  reject: "Rejected: suggested again only with new evidence or different roles",
 };
 
 export function SourceActions({ id, status }: { id: string; status: string }) {

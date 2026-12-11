@@ -91,7 +91,8 @@ export async function discoverForUser(db: Db, userId: string, options: DiscoverO
   });
   if (report.leads.checked < Math.min(due.length, limit)) report.leads.remaining = true;
 
-  // Dormant boards: re-verify monthly; one may have opened a relevant role.
+  // Dormant and rejected boards: re-verify monthly. A dormant one may have
+  // opened a relevant role; a rejected one may qualify to be suggested again.
   if (Date.now() < options.deadline) {
     for (const row of await loadDormantDue(db, userId, 50)) {
       if (Date.now() > options.deadline) break;
@@ -110,7 +111,7 @@ export async function discoverForUser(db: Db, userId: string, options: DiscoverO
       report.dormantRechecked++;
       const lead = { name, ats: [ref], evidenceUrl: dv.lead_evidence ?? "", source: "hn" as const, postedByCompany: true, contacts: { emails: [] } };
       const outcome = await upsertBoard(db, userId, lead, v.decision === "discard" ? { ...v, decision: "dormant" } : v);
-      if (outcome && outcome.change !== "refreshed") report.boards.push(outcome);
+      if (outcome && outcome.change !== "refreshed" && outcome.change !== "kept") report.boards.push(outcome);
     }
   }
 

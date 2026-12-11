@@ -12,15 +12,15 @@ import { relativeDate } from "@/lib/format";
 export const metadata: Metadata = { title: "Sources" };
 
 const GROUPS = [
-  ["review", "Needs your review", "Boards JobFlow found with a relevant job open to you, but it could confirm the company only one way. Approve to collect them, reject to never see them again."],
+  ["review", "Needs your review", "Boards JobFlow found with a relevant job open to you, but it could confirm the company only one way. Approve to collect them, or reject them: a rejected board comes back only if something material changes."],
   ["active", "Collected", "Checked automatically: every two hours while they have a relevant job open to you, daily otherwise."],
   ["dormant", "Dormant", "Verified boards with nothing relevant and open to you right now. Re-checked monthly."],
   ["paused", "Paused", "Stopped by you."],
-  ["rejected", "Rejected", "Never suggested again."],
+  ["rejected", "Rejected", "Suggested again only with new evidence that it's the company's board, or a relevant role in a different place than the ones you rejected. It comes back here for review, never straight to collecting."],
 ] as const;
 
 type Example = { title: string; location: string | null; relevance: string; eligibility: string | null; url: string | null };
-type Via = { method?: string; url?: string | null; lead_evidence?: string; signals?: { ownership: string | null; name: string | null }; reasons?: string[]; examples?: Example[] };
+type Via = { method?: string; url?: string | null; lead_evidence?: string; signals?: { ownership: string | null; name: string | null }; reasons?: string[]; examples?: Example[]; resurfaced?: { reason?: string; at?: string } };
 type Stats = { postings?: number; relevant_and_open?: number };
 
 const METHOD: Record<string, string> = {
@@ -93,6 +93,11 @@ async function SourcesContent() {
                         {via.method && METHOD[via.method] ? `${METHOD[via.method]}. ` : ""}
                         {s.last_run_at ? `Last collected ${relativeDate(s.last_run_at)}${s.last_status && s.last_status !== "success" ? ` (${s.last_status})` : ""}.` : s.verified_at ? `Checked ${relativeDate(s.verified_at)}.` : ""}
                       </p>
+                      {status === "review" && via.resurfaced?.reason && (
+                        <p className="text-sm">
+                          <span className="font-medium">You rejected this board earlier.</span> Back for review: {via.resurfaced.reason}.
+                        </p>
+                      )}
                       {status === "review" && (
                         <ul className="space-y-0.5 text-sm">
                           {via.signals?.ownership && <li className="flex gap-1.5"><Check className="mt-0.5 size-4 shrink-0" aria-label="Confirmed" />{via.signals.ownership}</li>}

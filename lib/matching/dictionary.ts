@@ -16,7 +16,9 @@
 
 // 2 (2026-12-10): the job title gates relevance (non-engineering roles are
 //   irrelevant; titles that name no role are at most Review).
-export const RULE_VERSION = 2;
+// 3 (2026-12-11): German job titles: "Softwareentwickler" names an
+//   engineering role, "Anlagenmechaniker" / "Vertrieb" another kind of role.
+export const RULE_VERSION = 3;
 
 export type TechGroup =
   | "language"
