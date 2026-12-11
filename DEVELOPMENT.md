@@ -711,7 +711,7 @@ EasyPost were not misses: their boards were found and dropped (nothing
 relevant and open, or no postings). The 9 leads still `new` are waiting
 for the first daily discovery run (03:41 UTC).
 
-**Stage 2: Workable (2026-12-11; code done, migration awaiting approval).**
+**Stage 2: Workable (2026-12-11; live).**
 
 - **Access.** `GET https://apply.workable.com/api/v1/widget/accounts/<account>?details=true`:
   no key; Workable's help centre gives the same list as
@@ -744,9 +744,14 @@ for the first daily discovery run (03:41 UTC).
 - **Migration** `20261211120000_more_ats_sources.sql`: `jobs.source` and
   `source_configs.source_type` also accept `workable`, `recruitee` and
   `personio` (one schema change for the three planned adapters). Nothing
-  else changes. Backup taken 2026-12-11 01:24 UTC and verified (47 checks:
-  every table and schema fingerprint equal live; migration keeps every row;
-  only the two CHECKs change; undo restores schema and data).
+  else changes. Applied 2026-12-11 with the owner's approval, after a fresh
+  backup (01:39 UTC) verified with 47 checks: every table and schema
+  fingerprint equal live; migration keeps every row; only the two CHECKs
+  change; undo (`undo_20261211120000_more_ats_sources.sql`) restores schema
+  and data. Checked on live afterwards: every table's checksum unchanged,
+  both constraints list the new values, 68 policies, RLS on every table.
+  History row renamed to `20261211120000`. Applied before the deploy: the
+  new code writes `workable`, which the old constraints refuse.
 - Tests: 13 new (`lib/collectors/workable.test.ts`), 223 in total.
 
 Real check (read-only, owner's profile, 2026-12-11): the live HN thread and
