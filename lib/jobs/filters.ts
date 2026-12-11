@@ -7,6 +7,7 @@ import {
   EMPLOYMENT_TYPES,
   JOB_SOURCES,
   RELEVANCE,
+  ROUTES,
   TRIAGE_STATUSES,
   WORKPLACE_TYPES,
 } from "@/lib/domain";
@@ -44,6 +45,8 @@ export const jobFiltersSchema = z.object({
   relevance: z.enum(RELEVANCE).optional().catch(undefined),
   /** Eligibility verdict (override applied); "unchecked" = not classified. */
   elig: z.enum([...ELIGIBILITY, "unchecked"]).optional().catch(undefined),
+  /** How the job would be taken: remote, in your country, abroad. */
+  route: z.enum(ROUTES).optional().catch(undefined),
   /** "all" turns off Discover's default view (relevant and open to you). */
   show: z.enum(["all"]).optional().catch(undefined),
   status: z.enum([...TRIAGE_STATUSES, "active", "all"]).optional().catch(undefined),
@@ -74,6 +77,7 @@ export function parseJobListState(params: SearchParams): JobListState {
     q: one(params, "q"),
     relevance: one(params, "relevance"),
     elig: one(params, "elig"),
+    route: one(params, "route"),
     show: one(params, "show"),
     status: one(params, "status"),
     source: one(params, "source"),
@@ -109,6 +113,7 @@ export function jobStateParams(state: JobListState): Record<string, string | str
     q: f.q,
     relevance: f.relevance,
     elig: f.elig,
+    route: f.route,
     show: f.show,
     status: f.status,
     source: f.source,
@@ -140,26 +145,32 @@ export const MINE = "submitted_via.eq.app_form";
 export const DEFAULT_RELEVANCE = "effective_relevance.in.(highly_relevant,relevant)";
 /** Open to you, or not checked yet (a failed check never hides a job). */
 export const OPEN_TO_YOU = "effective_eligibility.is.null,effective_eligibility.in.(eligible,likely)";
+/** Abroad's tab also lists jobs whose sponsorship is unknown: only "not open" is left out. */
+export const NOT_RULED_OUT = "effective_eligibility.is.null,effective_eligibility.in.(eligible,likely,unclear)";
+/** Not a relocation job (or route unknown): what Discover's default view shows. */
+export const NOT_ABROAD = "eligibility_route.is.null,eligibility_route.neq.abroad";
 
 /**
  * Discover's default view, as one PostgREST `or` filter (null: no gate).
  *
- * - Automatically found jobs: highly relevant or relevant, and open to you
- *   (eligible, likely, or not checked yet). Eligibility only counts once you
- *   have set it up in Settings.
- * - Jobs you submitted through the form are always shown: neither default
+ * - Automatically found jobs: highly relevant or relevant, open to you
+ *   (eligible, likely, or not checked yet) and not abroad. Eligibility only
+ *   counts once you have set it up in Settings.
+ * - Jobs abroad (relocation) are kept apart in their own tab (`route=abroad`),
+ *   which shows every one that isn't ruled out.
+ * - Jobs you submitted through the form are always shown: no default
  *   hides them.
- * - A relevance or eligibility filter you pick replaces that part of the
- *   default, and `show=all` turns the gate off.
+ * - A relevance, eligibility or route filter you pick replaces that part of
+ *   the default, and `show=all` turns the gate off.
  */
 export function discoverGate(f: JobFilters, eligibilityConfigured: boolean): string | null {
   if (f.show === "all") return null;
-  const relevance = f.relevance ? null : DEFAULT_RELEVANCE;
-  const eligibility = f.elig || !eligibilityConfigured ? null : `or(${OPEN_TO_YOU})`;
-  if (relevance && eligibility) return `${MINE},and(${relevance},${eligibility})`;
-  if (relevance) return `${MINE},${relevance}`;
-  if (eligibility) return `${MINE},${eligibility}`;
-  return null;
+  const parts: string[] = [];
+  if (!f.relevance) parts.push(DEFAULT_RELEVANCE);
+  if (eligibilityConfigured && !f.elig) parts.push(`or(${f.route === "abroad" ? NOT_RULED_OUT : OPEN_TO_YOU})`);
+  if (eligibilityConfigured && !f.route) parts.push(`or(${NOT_ABROAD})`);
+  if (parts.length === 0) return null;
+  return parts.length === 1 ? `${MINE},${parts[0]}` : `${MINE},and(${parts.join(",")})`;
 }
 
 /** Start of the "posted within" window. A job's date is published_at, else when it was added. */

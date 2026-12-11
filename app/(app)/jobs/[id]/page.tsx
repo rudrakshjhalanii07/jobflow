@@ -6,7 +6,7 @@ import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { ApplicationBadge } from "@/components/applications/application-badge";
 import { CreateApplicationForm } from "@/components/applications/create-application-form";
 import { ClosedMark } from "@/components/jobs/closed-mark";
-import { asEligibility, EligibilityMark } from "@/components/jobs/eligibility";
+import { asEligibility, asRoute, EligibilityMark } from "@/components/jobs/eligibility";
 import { RelevanceMark } from "@/components/jobs/relevance";
 import { TechChip, chipsFor, type ChipKind } from "@/components/jobs/tech-chips";
 import { TriageButtons } from "@/components/jobs/triage-buttons";
@@ -40,7 +40,7 @@ const sourceLabel = (s: string) => (isOneOf(JOB_SOURCES, s) ? SOURCE_LABELS[s] :
 
 async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
-  const { supabase, user } = await requireOnboardedUser();
+  const { supabase, user, profile } = await requireOnboardedUser();
   const [job, statuses] = await Promise.all([getJob(supabase, user.id, id), listStatuses(supabase, user.id)]);
   if (!job) notFound();
   const application = firstOf(job.applications);
@@ -97,7 +97,12 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
           <div className="min-w-0 space-y-2">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
               <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />
-              <EligibilityMark eligibility={asEligibility(job.effective_eligibility)} overridden={Boolean(job.eligibility_override)} />
+              <EligibilityMark
+                eligibility={asEligibility(job.effective_eligibility)}
+                overridden={Boolean(job.eligibility_override)}
+                route={asRoute(job.eligibility_route)}
+                homeCountry={profile?.residence_country}
+              />
               <ClosedMark closedAt={job.closed_at} />
             </div>
             <h1 className="text-3xl leading-tight sm:text-4xl">{job.title}</h1>

@@ -74,6 +74,7 @@ export function leverEmploymentType(commitment: string | null | undefined): Empl
   if (/intern|co-?op|apprentice/.test(c)) return "internship";
   if (/part[- ]?time/.test(c)) return "part_time";
   if (/freelanc/.test(c)) return "freelance";
+  if (/contractor/.test(c)) return "contractor";
   if (/contract/.test(c)) return "contract";
   if (/fixed[- ]?term|temp/.test(c)) return "temporary";
   if (/full[- ]?time|permanent|regular/.test(c)) return "full_time";

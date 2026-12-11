@@ -97,6 +97,8 @@ describe("inference", () => {
 
   it("reads employment type", () => {
     expect(inferEmploymentType("Contract React Developer")).toBe("contract");
+    expect(inferEmploymentType("React Developer", "This is an independent contractor role.")).toBe("contractor");
+    expect(inferEmploymentType("React Developer", "Paid monthly on a contractor basis.")).toBe("contractor");
     expect(inferEmploymentType("Software Engineering Intern")).toBe("internship");
   });
 

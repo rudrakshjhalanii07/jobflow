@@ -16,25 +16,39 @@ import { JobTable } from "./job-table";
 
 type Params = Record<string, string | string[] | undefined>;
 
-/** Discover's views: the default matches, the review queue, everything. */
+/** Discover's views: the default matches, the review queues, jobs abroad, everything. */
 function DiscoverTabs({ basePath, params, filters }: { basePath: string; params: Params; filters: JobFilters }) {
   const keep = { q: params.q, sort: params.sort, view: params.view, per: params.per };
+  const only = (k: "relevance" | "elig" | "route", v?: string) =>
+    (["relevance", "elig", "route"] as const).every((key) => (key === k ? filters[key] === v : !filters[key]));
   const current =
-    filters.show === "all" ? "all" : !filters.elig && !filters.relevance ? "matches" : !filters.elig && filters.relevance === "review" ? "review" : null;
+    filters.show === "all"
+      ? "all"
+      : only("relevance", undefined)
+        ? "matches"
+        : only("relevance", "review")
+          ? "review"
+          : only("elig", "unclear")
+            ? "unclear"
+            : only("route", "abroad")
+              ? "abroad"
+              : null;
   const tabs = [
     { key: "matches", label: "Matches", href: listHref(basePath, keep) },
     { key: "review", label: "Review", href: listHref(basePath, keep, { relevance: "review" }) },
+    { key: "unclear", label: "Location unclear", href: listHref(basePath, keep, { elig: "unclear" }) },
+    { key: "abroad", label: "Abroad", href: listHref(basePath, keep, { route: "abroad" }) },
     { key: "all", label: "Everything", href: listHref(basePath, keep, { show: "all" }) },
   ];
   return (
-    <nav aria-label="Discover views" className="flex gap-1 border-b border-border">
+    <nav aria-label="Discover views" className="flex gap-1 overflow-x-auto border-b border-border">
       {tabs.map((t) => (
         <Link
           key={t.key}
           href={t.href}
           aria-current={current === t.key ? "page" : undefined}
           className={cn(
-            "-mb-px border-b-2 px-3 py-2 text-sm",
+            "-mb-px shrink-0 border-b-2 px-3 py-2 text-sm whitespace-nowrap",
             current === t.key ? "border-brand font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground",
           )}
         >
@@ -82,7 +96,8 @@ export async function JobResults({
         hideStatus={Boolean(force?.status)}
         keep={keep}
         options={options}
-        defaults={discover && state.filters.show !== "all" ? { relevance: "Relevant (default)", elig: eligibilityConfigured ? "Open to you (default)" : "Any" } : undefined}
+        homeCountry={profile?.residence_country ?? null}
+        defaults={discover && state.filters.show !== "all" ? { relevance: "Relevant (default)", elig: eligibilityConfigured ? "Open to you (default)" : "Any", route: eligibilityConfigured ? "Not abroad (default)" : "Any" } : undefined}
       />
       {discover && !eligibilityConfigured && (
         <p className="text-sm text-muted-foreground">
@@ -115,9 +130,9 @@ export async function JobResults({
       {jobs.length > 0 ? (
         <>
           {state.view === "table" ? (
-            <JobTable jobs={jobs} sort={state.sort} basePath={basePath} params={params} />
+            <JobTable jobs={jobs} sort={state.sort} basePath={basePath} params={params} homeCountry={profile?.residence_country} />
           ) : (
-            <JobList jobs={jobs} />
+            <JobList jobs={jobs} homeCountry={profile?.residence_country} />
           )}
           <Pagination basePath={basePath} params={params} page={page} />
         </>

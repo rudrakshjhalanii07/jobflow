@@ -431,6 +431,7 @@ export type Database = {
           job_id: string
           reasons: string[]
           rule_version: number
+          route: string | null
           signals: NonNullable<Json>
           user_id: string
           verdict: string
@@ -440,6 +441,7 @@ export type Database = {
           job_id: string
           reasons?: string[]
           rule_version: number
+          route?: string | null
           signals?: NonNullable<Json>
           user_id: string
           verdict: string
@@ -449,6 +451,7 @@ export type Database = {
           job_id?: string
           reasons?: string[]
           rule_version?: number
+          route?: string | null
           signals?: NonNullable<Json>
           user_id?: string
           verdict?: string
@@ -616,6 +619,7 @@ export type Database = {
           effective_relevance: string | null
           eligibility: string | null
           eligibility_override: string | null
+          eligibility_route: string | null
           employment_type: string | null
           experience_max: number | null
           experience_min: number | null
@@ -659,6 +663,7 @@ export type Database = {
           effective_relevance?: never
           eligibility?: string | null
           eligibility_override?: string | null
+          eligibility_route?: string | null
           employment_type?: string | null
           experience_max?: number | null
           experience_min?: number | null
@@ -702,6 +707,7 @@ export type Database = {
           effective_relevance?: never
           eligibility?: string | null
           eligibility_override?: string | null
+          eligibility_route?: string | null
           employment_type?: string | null
           experience_max?: number | null
           experience_min?: number | null
@@ -875,6 +881,8 @@ export type Database = {
           portfolio_url: string | null
           preferred_locations: string[]
           relocation: string | null
+          accepts_contractor: boolean
+          home_city: string | null
           residence_country: string | null
           salary_currency: string | null
           salary_min: number | null
@@ -904,6 +912,8 @@ export type Database = {
           portfolio_url?: string | null
           preferred_locations?: string[]
           relocation?: string | null
+          accepts_contractor?: boolean
+          home_city?: string | null
           residence_country?: string | null
           salary_currency?: string | null
           salary_min?: number | null
@@ -933,6 +943,8 @@ export type Database = {
           portfolio_url?: string | null
           preferred_locations?: string[]
           relocation?: string | null
+          accepts_contractor?: boolean
+          home_city?: string | null
           residence_country?: string | null
           salary_currency?: string | null
           salary_min?: number | null

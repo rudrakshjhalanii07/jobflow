@@ -177,6 +177,8 @@ const eligibilitySchema = z.object({
   work_authorized_countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1, "Add at least one country").max(30),
   needs_sponsorship_elsewhere: z.enum(["yes", "no"], { message: "Choose one" }).transform((v) => v === "yes"),
   relocation: z.enum(RELOCATION, { message: "Choose one" }),
+  accepts_contractor: z.enum(["yes", "no"], { message: "Choose one" }).transform((v) => v === "yes"),
+  home_city: z.preprocess(blank, z.string().trim().max(80, "At most 80 characters").nullable()),
 });
 
 /**
@@ -199,6 +201,8 @@ export async function saveEligibility(_prev: FormState, formData: FormData): Pro
     work_authorized_countries: [...new Set(typed.map((t) => parseCountry(t)!))],
     needs_sponsorship_elsewhere: formData.get("needs_sponsorship_elsewhere") ?? undefined,
     relocation: formData.get("relocation") ?? undefined,
+    accepts_contractor: formData.get("accepts_contractor") ?? undefined,
+    home_city: formData.get("home_city"),
   });
   if (!parsed.success) {
     return {
@@ -218,6 +222,7 @@ export async function saveEligibility(_prev: FormState, formData: FormData): Pro
     action: "profile.eligibility_updated",
     details: {
       countries: parsed.data.work_authorized_countries,
+      accepts_contractor: parsed.data.accepts_contractor,
       checked: report.processed,
       changed: report.changed,
       failed: report.failed,

@@ -120,21 +120,33 @@ Separate from relevance, built the same way (rules + reasons + manual override):
 - New profile fields: country of residence, countries where authorized to
   work, needs sponsorship elsewhere, relocation (where), time-zone overlap.
 
-Eligibility rules for a profile:
+Eligibility rules for a profile (rule version 2):
 
 - any location in a country where the owner is authorized to work
   (onsite, hybrid or remote) → eligible, given willingness to relocate there;
 - remote open to that country, worldwide, or a region containing it → eligible;
-- remote restricted to other countries → not eligible (sponsorship does not
-  apply to remote roles);
-- onsite/hybrid elsewhere: "sponsorship available" → likely; "no
-  sponsorship" or an authorization requirement → not eligible; silent → unclear.
+- remote restricted to other countries → not eligible, unless the employer
+  hires international contractors (Deel, employer of record, "contractors
+  worldwide") and the profile takes contractor work (on by default): then
+  eligible when the contractor hiring covers the owner's country, likely when
+  it is open-ended;
+- remote limited only by time zones ("4 hours overlap with EST") → unclear,
+  never ruled out;
+- onsite/hybrid elsewhere: "sponsorship available" → likely; relocation help
+  without a sponsorship statement → likely ("confirm visa sponsorship"); "no
+  sponsorship" or an authorization requirement → not eligible; silent → unclear;
+- a board's office list or the company's headquarters alone never makes a job
+  not eligible: with no other location signal it is unclear.
+
+Each verdict also records a **route**, separate from the verdict: remote (from
+home), in country (on-site/hybrid where the owner may work) or abroad
+(relocation with sponsorship or relocation help).
 
 The dashboard defaults to (highly relevant OR relevant) AND (eligible OR
-likely), with Review in its own tab. Jobs the owner submits (form, pasted
-URL, LinkedIn URL) are always shown. No time-zone rule applies until the
-owner configures one. Built in Phase 1: see DEVELOPMENT.md, "Eligibility and
-provenance".
+likely) AND route not abroad. Review, Location unclear and Abroad have their
+own tabs. Jobs the owner submits (form, pasted URL, LinkedIn URL) are always
+shown. Built in Phase 1, extended for global remote work: see DEVELOPMENT.md,
+"Eligibility and provenance".
 
 ### Contacts (free signals only)
 

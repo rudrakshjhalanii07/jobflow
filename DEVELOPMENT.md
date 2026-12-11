@@ -242,14 +242,21 @@ a manual override, no AI and no paid service.
   gets a verdict and the best one wins; text requirements then cap it
   (citizenship always; location and authorization only for remote roles, since
   for on-site roles they describe the location itself). Output: eligible /
-  likely / unclear / not eligible, with reasons. Remote with no stated scope is
-  "unclear". No time-zone rule exists until the owner configures one.
+  likely / unclear / not eligible, with reasons, plus a route (remote /
+  in_country / abroad). Remote with no stated scope is "unclear"; so is a
+  remote job limited only by time zones. Rule version 2 adds international
+  contractor arrangements (Deel, employer of record, "contractors worldwide";
+  `extract.ts` skips negated and "outside the US" wording), relocation help as
+  a route abroad, and treats a board's office list alone as unclear, never as
+  not eligible.
 - Profile fields: `residence_country`, `work_authorized_countries`,
-  `needs_sponsorship_elsewhere`, `relocation`. Until countries are set the
+  `needs_sponsorship_elsewhere`, `relocation`, `accepts_contractor` (default
+  true) and `home_city` (only used in reasons). Until countries are set the
   classifier is off and nothing is hidden for its location. Unknown
   sponsorship is read as "needs sponsorship".
 - Storage: `job_eligibility` (one row per job: verdict, reasons, signals,
-  `ELIGIBILITY_RULE_VERSION`) and `jobs.eligibility`; `jobs.eligibility_override`
+  route, `ELIGIBILITY_RULE_VERSION`) and `jobs.eligibility` /
+  `jobs.eligibility_route`; `jobs.eligibility_override`
   wins through the generated `jobs.effective_eligibility`. Classifying never
   touches relevance or the override. An identical result is not rewritten; a
   changed verdict is logged to `activity_log` (`job.eligibility_changed`, with

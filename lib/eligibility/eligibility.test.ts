@@ -110,9 +110,81 @@ describe("classifier", () => {
 
   it("remote restricted to other countries is not eligible, sponsorship or not", () => {
     expect(verdict({ location: "Remote - US" })).toBe("not_eligible");
-    expect(verdict({ location: "Remote (US or Canada)", description: "Visa sponsorship is available." })).toBe("not_eligible");
     expect(verdict({ location: "Remote", workplace_type: "remote", description: "Candidates must be located in the United States." })).toBe("not_eligible");
     expect(verdict({ location: "Remote - Worldwide", description: "You must be authorized to work in the United States." })).toBe("not_eligible");
+  });
+
+  it("hires international contractors: remote limited elsewhere becomes likely or eligible", () => {
+    const usRemote = { location: "Remote - US" };
+    expect(verdict({ ...usRemote, description: "Candidates outside the US are hired as independent contractors through Deel." })).toBe("likely");
+    expect(verdict({ ...usRemote, description: "We pay international contractors via an employer of record." })).toBe("likely");
+    expect(verdict({ ...usRemote, description: "We hire contractors anywhere in the world." })).toBe("eligible");
+    expect(verdict({ location: "Remote", workplace_type: "remote", description: "We work with contractors in Brazil and Mexico." })).toBe("eligible");
+    // A hard limit in the text as well: ask, don't assume.
+    expect(verdict({ ...usRemote, description: "You must be based in the United States. We also hire international contractors." })).toBe("unclear");
+    // Contractors only somewhere else.
+    const latam = classifyEligibility(job({ location: "Remote - US", description: "We hire contractors in Canada." }), BRAZIL)!;
+    expect(latam.verdict).toBe("not_eligible");
+    expect(latam.reasons[0]).toMatch(/hires contractors only in Canada/);
+  });
+
+  it("ignores contractor phrases that aren't an offer, and respects the setting", () => {
+    expect(verdict({ location: "Remote - US", description: "We do not work with international contractors." })).toBe("not_eligible");
+    expect(verdict({ location: "Remote - US", description: "Build payroll integrations with Deel and Gusto." })).toBe("not_eligible");
+    expect(verdict({ location: "Remote - US", description: "We hire international contractors." }, { ...BRAZIL, acceptsContractor: false })).toBe("not_eligible");
+  });
+
+  it("treats a time-zone requirement as unclear, not as a country limit", () => {
+    const tz = classifyEligibility(job({ location: "REMOTE (AMER or EMEA time zones)" }), BRAZIL)!;
+    expect(tz.verdict).toBe("unclear");
+    expect(tz.reasons[0]).toMatch(/working hours in .* time zones, not a country/);
+    expect(verdict({ location: "Remote (U.S. Eastern/Central Time)" })).toBe("unclear");
+    expect(verdict({ location: "Remote", workplace_type: "remote", description: "This role is remote within US time zones." })).toBe("unclear");
+    // A hard limit next to the time zone still counts.
+    expect(verdict({ location: "Remote, US only (EST hours)" })).toBe("not_eligible");
+    expect(verdict({ location: "Remote", workplace_type: "remote", description: "You must be based in the US and work EST hours." })).toBe("not_eligible");
+    expect(verdict({ location: "Remote (NAMER)" })).toBe("not_eligible");
+  });
+
+  it("never rejects a job from its office list alone", () => {
+    const hq = classifyEligibility(
+      job({ location: "HQ", source: "greenhouse", raw: { offices: [{ name: "San Francisco" }] }, description: "We are unable to sponsor visas." }),
+      BRAZIL,
+    )!;
+    expect(hq.verdict).toBe("unclear");
+    expect(hq.route).toBeNull();
+    expect(hq.reasons[0]).toMatch(/office list/);
+    // When the posting says it is on-site, the office is the workplace.
+    expect(verdict({ location: "HQ", workplace_type: "onsite", source: "greenhouse", raw: { offices: [{ name: "San Francisco" }] }, description: "We are unable to sponsor visas." })).toBe("not_eligible");
+  });
+
+  it("tracks the route apart from the verdict", () => {
+    const route = (j: Partial<EligibilityJob>, p = BRAZIL) => classifyEligibility(job(j), p)?.route;
+    expect(route({ location: "Remote - Worldwide" })).toBe("remote");
+    expect(route({ location: "Remote - US" })).toBe("remote");
+    expect(route({ location: "São Paulo", workplace_type: "onsite" })).toBe("in_country");
+    expect(route({ location: "Berlin" })).toBe("abroad");
+    expect(route({})).toBeNull();
+  });
+
+  it("counts relocation help and sponsored relocation for jobs abroad", () => {
+    const berlin = classifyEligibility(job({ location: "Berlin", description: "We offer a generous relocation package." }), BRAZIL)!;
+    expect(berlin).toMatchObject({ verdict: "likely", route: "abroad" });
+    expect(berlin.reasons[0]).toMatch(/relocation help/);
+    expect(verdict({ location: "Berlin", description: "No relocation assistance is offered." })).toBe("unclear");
+    expect(verdict({ location: "Berlin", description: "Relocation support available. We cannot sponsor visas." })).toBe("not_eligible");
+    // Remote limited to a country you'd move to, with sponsorship: a relocation job.
+    const lisbon = classifyEligibility(job({ location: "Remote - Portugal", description: "Visa sponsorship is available." }), BRAZIL)!;
+    expect(lisbon).toMatchObject({ verdict: "likely", route: "abroad" });
+    expect(verdict({ location: "Remote (US or Canada)", description: "Visa sponsorship is available." })).toBe("likely");
+    // ...but only for an owner who would move abroad.
+    expect(verdict({ location: "Remote - Portugal", description: "Visa sponsorship is available." }, GERMANY_EU)).toBe("not_eligible");
+    expect(verdict({ location: "Remote - US", description: "Non-US candidates join as international contractors." })).toBe("likely");
+  });
+
+  it("names the owner's city", () => {
+    const r = classifyEligibility(job({ location: "São Paulo, SP", workplace_type: "hybrid" }), { ...BRAZIL, homeCity: "São Paulo" })!;
+    expect(r.reasons[0]).toBe("São Paulo, SP: in São Paulo, your city");
   });
 
   it("remote with no stated scope is unclear", () => {

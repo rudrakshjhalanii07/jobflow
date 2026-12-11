@@ -43,6 +43,7 @@ export const WORKPLACE_LABELS: Record<WorkplaceType, string> = {
 export const EMPLOYMENT_TYPES = [
   "full_time",
   "part_time",
+  "contractor",
   "contract",
   "freelance",
   "internship",
@@ -52,6 +53,7 @@ export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 export const EMPLOYMENT_LABELS: Record<EmploymentType, string> = {
   full_time: "Full-time",
   part_time: "Part-time",
+  contractor: "Contractor",
   contract: "Contract",
   freelance: "Freelance",
   internship: "Internship",
@@ -79,12 +81,26 @@ export const ELIGIBILITY_LABELS: Record<Eligibility, string> = {
   not_eligible: "Not open to you",
 };
 
+/**
+ * How the owner could take a job, tracked apart from the verdict: remote
+ * from home, on-site/hybrid in a country where they may work, or abroad
+ * (relocation with a visa sponsor or relocation help). Discover's default
+ * view leaves "abroad" out; it has its own tab.
+ */
+export const ROUTES = ["remote", "in_country", "abroad"] as const;
+export type Route = (typeof ROUTES)[number];
+export const ROUTE_LABELS: Record<Route, string> = {
+  remote: "Remote",
+  in_country: "In your country",
+  abroad: "Abroad",
+};
+
 export const RELOCATION = ["none", "within_authorized", "anywhere"] as const;
 export type Relocation = (typeof RELOCATION)[number];
 export const RELOCATION_LABELS: Record<Relocation, string> = {
   none: "I won't relocate",
   within_authorized: "Within the countries where I may work",
-  anywhere: "Anywhere, including abroad with sponsorship",
+  anywhere: "Anywhere, including abroad when the employer sponsors a visa or helps with relocation",
 };
 
 /** jobs.submitted_via: which door a job came in by. */

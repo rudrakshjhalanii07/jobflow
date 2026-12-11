@@ -239,7 +239,17 @@ const REGION_PHRASES: [string, Region][] = [
   ["scandinavia", "nordics"], ["dach", "dach"], ["benelux", "benelux"],
 ];
 /** Case-sensitive region codes. */
-const REGION_CODES: Record<string, Region> = { EU: "eu", EMEA: "emea", APAC: "apac", LATAM: "latam", ANZ: "oceania" };
+const REGION_CODES: Record<string, Region> = {
+  EU: "eu",
+  EMEA: "emea",
+  APAC: "apac",
+  LATAM: "latam",
+  ANZ: "oceania",
+  AMER: "americas",
+  AMERS: "americas",
+  NAMER: "north_america",
+  NORAM: "north_america",
+};
 
 const WORLDWIDE = [
   "worldwide", "world wide", "anywhere", "anywhere in the world", "global", "globally", "all countries", "any country",

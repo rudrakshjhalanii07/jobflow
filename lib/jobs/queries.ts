@@ -4,7 +4,7 @@ import { RELEVANCE, type Relevance } from "@/lib/domain";
 import { pageInfo, pageRange, searchTerm } from "@/lib/list-params";
 import { techLabel } from "@/lib/matching/dictionary";
 import type { ServerSupabase } from "@/lib/supabase/server";
-import { DEFAULT_RELEVANCE, discoverGate, MINE, OPEN_TO_YOU, postedSince, type JobListState } from "./filters";
+import { DEFAULT_RELEVANCE, discoverGate, MINE, NOT_ABROAD, OPEN_TO_YOU, postedSince, type JobListState } from "./filters";
 
 export { jobFiltersSchema, parseJobFilters, type JobFilters } from "./filters";
 
@@ -14,7 +14,7 @@ export { jobFiltersSchema, parseJobFilters, type JobFilters } from "./filters";
 export const RANGE_NOT_SATISFIABLE = "PGRST103";
 
 const LIST_COLUMNS =
-  "id, title, company_name, company_id, location, workplace_type, employment_type, experience_min, experience_max, salary_min, salary_max, salary_currency, salary_period, published_at, created_at, source, apply_url, source_url, relevance, relevance_override, effective_relevance, eligibility, eligibility_override, effective_eligibility, submitted_via, triage_status, closed_at, job_eligibility(reasons), job_matches(matched_core, matched_secondary, matched_learning, missing, excluded_hits), job_technologies(tech_slug, optional), applications!applications_job_id_fkey(id, application_statuses(label, is_closed))";
+  "id, title, company_name, company_id, location, workplace_type, employment_type, experience_min, experience_max, salary_min, salary_max, salary_currency, salary_period, published_at, created_at, source, apply_url, source_url, relevance, relevance_override, effective_relevance, eligibility, eligibility_override, effective_eligibility, eligibility_route, submitted_via, triage_status, closed_at, job_eligibility(reasons), job_matches(matched_core, matched_secondary, matched_learning, missing, excluded_hits), job_technologies(tech_slug, optional), applications!applications_job_id_fkey(id, application_statuses(label, is_closed))";
 
 export type ListOptions = {
   /** Apply Discover's default view (see `discoverGate`). Off for Shortlisted. */
@@ -53,6 +53,7 @@ export async function listJobs(supabase: ServerSupabase, userId: string, state: 
     // effective_eligibility = coalesce(override, computed), like relevance.
     if (f.elig === "unchecked") query = query.is("effective_eligibility", null);
     else if (f.elig) query = query.eq("effective_eligibility", f.elig);
+    if (f.route) query = query.eq("eligibility_route", f.route);
     if (gate) query = query.or(gate);
     // Postings gone from their board: out of Matches and Review, still in Everything and Shortlisted.
     if (options.discover && f.show !== "all") query = query.is("closed_at", null);
@@ -140,7 +141,7 @@ export async function getJob(supabase: ServerSupabase, userId: string, id: strin
   const { data, error } = await supabase
     .from("jobs")
     .select(
-      "*, job_matches(*), job_eligibility(verdict, reasons, rule_version, computed_at), job_technologies(tech_slug, mentions, in_title, optional), job_sightings(source, url, seen_at), companies(id, name, website, industry, employee_range, funding_stage, location), applications!applications_job_id_fkey(id, applied_at, created_at, application_statuses(label, is_closed))",
+      "*, job_matches(*), job_eligibility(verdict, route, reasons, rule_version, computed_at), job_technologies(tech_slug, mentions, in_title, optional), job_sightings(source, url, seen_at), companies(id, name, website, industry, employee_range, funding_stage, location), applications!applications_job_id_fkey(id, applied_at, created_at, application_statuses(label, is_closed))",
     )
     .eq("user_id", userId)
     .eq("id", id)
@@ -172,7 +173,8 @@ export async function getOverview(supabase: ServerSupabase, userId: string, elig
   });
   const base = () => supabase.from("jobs").select("id", { count: "exact", head: true }).eq("user_id", userId);
   // Same rule as Discover: open to you (or not checked), or submitted by you.
-  const openToYou = <Q extends { or: (f: string) => Q }>(q: Q) => (eligibilityConfigured ? q.or(`${MINE},${OPEN_TO_YOU}`) : q);
+  const openToYou = <Q extends { or: (f: string) => Q }>(q: Q) =>
+    eligibilityConfigured ? q.or(`${MINE},and(or(${OPEN_TO_YOU}),or(${NOT_ABROAD}))`) : q;
   const byRelevance = (r: Relevance) =>
     count((q) => openToYou(q.eq("effective_relevance", r).neq("triage_status", "ignored").is("closed_at", null)));
   const byEligibility = (e: "unclear" | "not_eligible") =>

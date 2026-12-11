@@ -9,7 +9,7 @@ import type { JobSort } from "@/lib/jobs/filters";
 import { effectiveRelevance, firstOf, type JobListItem } from "@/lib/jobs/queries";
 import { listHref } from "@/lib/list-params";
 import { cn } from "@/lib/utils";
-import { asEligibility, EligibilityMark } from "./eligibility";
+import { asEligibility, asRoute, EligibilityMark } from "./eligibility";
 import { RelevanceMark } from "./relevance";
 import { TechChip, chipsFor } from "./tech-chips";
 import { TriageButtons } from "./triage-buttons";
@@ -46,7 +46,19 @@ function SortHeader({
 }
 
 /** Dense view of the same page of jobs as the list; same filters, sort and paging. */
-export function JobTable({ jobs, sort, basePath, params }: { jobs: JobListItem[]; sort: JobSort; basePath: string; params: Params }) {
+export function JobTable({
+  jobs,
+  sort,
+  basePath,
+  params,
+  homeCountry,
+}: {
+  jobs: JobListItem[];
+  sort: JobSort;
+  basePath: string;
+  params: Params;
+  homeCountry?: string | null;
+}) {
   const header = { current: sort, basePath, params };
   return (
     <Table className="min-w-[960px]">
@@ -90,6 +102,8 @@ export function JobTable({ jobs, sort, basePath, params }: { jobs: JobListItem[]
                   className="mt-1 flex"
                   eligibility={asEligibility(job.effective_eligibility)}
                   overridden={Boolean(job.eligibility_override)}
+                  route={asRoute(job.eligibility_route)}
+                  homeCountry={homeCountry}
                   reason={firstOf(job.job_eligibility)?.reasons[0]}
                 />
               </TableCell>

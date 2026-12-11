@@ -55,6 +55,10 @@ export function inferEmploymentType(...texts: (string | null | undefined)[]): Em
   if (!t) return null;
   if (/\bintern(ship)?\b/.test(t)) return "internship";
   if (/\bfreelanc(e|er|ing)\b/.test(t)) return "freelance";
+  // An ongoing independent-contractor engagement, not a fixed-term contract.
+  // Only unambiguous phrases: "candidates abroad are hired as contractors"
+  // in a full-time posting is an eligibility signal, not the arrangement.
+  if (/\b(independent contractor|contractor (role|position|agreement|engagement|basis)|on a contractor basis|1099 contractor)\b/.test(t)) return "contractor";
   if (/\b(contract(or)?|contract-to-hire|c2h|fixed[- ]term)\b/.test(t)) return "contract";
   if (/\bpart[- ]time\b/.test(t)) return "part_time";
   if (/\bfull[- ]time\b|\bpermanent\b/.test(t)) return "full_time";

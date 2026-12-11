@@ -5,12 +5,12 @@ import { ApplicationBadge } from "@/components/applications/application-badge";
 import { effectiveRelevance, firstOf, type JobListItem } from "@/lib/jobs/queries";
 import { employmentLabel, formatExperience, formatSalary, relativeDate, workplaceUnlessInLocation } from "@/lib/format";
 import { ClosedMark } from "./closed-mark";
-import { asEligibility, EligibilityMark } from "./eligibility";
+import { asEligibility, asRoute, EligibilityMark } from "./eligibility";
 import { RelevanceMark } from "./relevance";
 import { TechChip, chipsFor } from "./tech-chips";
 import { TriageButtons } from "./triage-buttons";
 
-export function JobList({ jobs }: { jobs: JobListItem[] }) {
+export function JobList({ jobs, homeCountry }: { jobs: JobListItem[]; homeCountry?: string | null }) {
   return (
     <ul className="divide-y divide-border border-y border-border">
       {jobs.map((job) => {
@@ -35,6 +35,8 @@ export function JobList({ jobs }: { jobs: JobListItem[] }) {
                 <EligibilityMark
                   eligibility={asEligibility(job.effective_eligibility)}
                   overridden={Boolean(job.eligibility_override)}
+                  route={asRoute(job.eligibility_route)}
+                  homeCountry={homeCountry}
                   reason={firstOf(job.job_eligibility)?.reasons[0]}
                 />
                 <ClosedMark closedAt={job.closed_at} />

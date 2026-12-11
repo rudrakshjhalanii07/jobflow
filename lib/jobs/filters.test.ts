@@ -106,22 +106,30 @@ describe("helpers", () => {
 describe("discoverGate", () => {
   const gate = (params: Record<string, string>, configured = true) => discoverGate(parseJobListState(params).filters, configured);
 
-  it("shows relevant jobs open to you, and always your own submissions", () => {
-    expect(gate({})).toBe(
-      "submitted_via.eq.app_form,and(effective_relevance.in.(highly_relevant,relevant),or(effective_eligibility.is.null,effective_eligibility.in.(eligible,likely)))",
-    );
+  const OPEN = "or(effective_eligibility.is.null,effective_eligibility.in.(eligible,likely))";
+  const NOT_ABROAD = "or(eligibility_route.is.null,eligibility_route.neq.abroad)";
+  const RELEVANT = "effective_relevance.in.(highly_relevant,relevant)";
+
+  it("shows relevant jobs open to you that aren't abroad, and always your own submissions", () => {
+    expect(gate({})).toBe(`submitted_via.eq.app_form,and(${RELEVANT},${OPEN},${NOT_ABROAD})`);
   });
 
-  it("ignores eligibility until it is set up", () => {
-    expect(gate({}, false)).toBe("submitted_via.eq.app_form,effective_relevance.in.(highly_relevant,relevant)");
+  it("ignores eligibility and routes until eligibility is set up", () => {
+    expect(gate({}, false)).toBe(`submitted_via.eq.app_form,${RELEVANT}`);
   });
 
   it("lets a chosen filter replace its part of the default", () => {
-    expect(gate({ relevance: "review" })).toBe(
-      "submitted_via.eq.app_form,or(effective_eligibility.is.null,effective_eligibility.in.(eligible,likely))",
+    expect(gate({ relevance: "review" })).toBe(`submitted_via.eq.app_form,and(${OPEN},${NOT_ABROAD})`);
+    expect(gate({ elig: "unclear" })).toBe(`submitted_via.eq.app_form,and(${RELEVANT},${NOT_ABROAD})`);
+    expect(gate({ relevance: "review", elig: "unclear" })).toBe(`submitted_via.eq.app_form,${NOT_ABROAD}`);
+    expect(gate({ relevance: "review", elig: "unclear", route: "remote" })).toBeNull();
+  });
+
+  it("gives jobs abroad their own view, keeping unclear ones but not ruled-out ones", () => {
+    expect(gate({ route: "abroad" })).toBe(
+      `submitted_via.eq.app_form,and(${RELEVANT},or(effective_eligibility.is.null,effective_eligibility.in.(eligible,likely,unclear)))`,
     );
-    expect(gate({ elig: "unclear" })).toBe("submitted_via.eq.app_form,effective_relevance.in.(highly_relevant,relevant)");
-    expect(gate({ relevance: "review", elig: "unclear" })).toBeNull();
+    expect(parseJobListState({ route: "moon" }).filters.route).toBeUndefined();
   });
 
   it("is off with show=all, which is not counted as a filter", () => {

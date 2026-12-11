@@ -187,6 +187,7 @@ describe("Lever", () => {
     expect(leverEmploymentType("Internship/Co-op")).toBe("internship");
     expect(leverEmploymentType("Fixed-Term")).toBe("temporary");
     expect(leverEmploymentType("Contract")).toBe("contract");
+    expect(leverEmploymentType("Contractor")).toBe("contractor");
     expect(leverEmploymentType("Part Time")).toBe("part_time");
     expect(leverEmploymentType("Scholarship")).toBeUndefined();
     expect(leverEmploymentType(null)).toBeUndefined();

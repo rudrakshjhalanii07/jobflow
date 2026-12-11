@@ -10,6 +10,7 @@ import {
   JOB_SOURCES,
   RELEVANCE,
   RELEVANCE_LABELS,
+  ROUTES,
   SOURCE_LABELS,
   TRIAGE_LABELS,
   TRIAGE_STATUSES,
@@ -18,6 +19,7 @@ import {
 } from "@/lib/domain";
 import { MAX_TECH_FILTERS, POSTED_LABELS, POSTED_WITHIN, type JobFilters } from "@/lib/jobs/filters";
 import { cn } from "@/lib/utils";
+import { routeLabel } from "./eligibility";
 
 function Select({
   name,
@@ -76,6 +78,7 @@ export function JobFiltersForm({
   hideStatus,
   keep,
   options,
+  homeCountry,
   defaults,
 }: {
   filters: JobFilters;
@@ -83,8 +86,10 @@ export function JobFiltersForm({
   hideStatus?: boolean;
   keep: Record<string, string | string[] | undefined>;
   options: FilterOptions;
-  /** What "no choice" means for relevance and eligibility (Discover's default view). */
-  defaults?: { relevance: string; elig: string };
+  /** The owner's country, to name the "in your country" route. */
+  homeCountry?: string | null;
+  /** What "no choice" means for relevance, eligibility and route (Discover's default view). */
+  defaults?: { relevance: string; elig: string; route: string };
 }) {
   const more = [filters.employment, filters.exp, filters.salary, filters.currency, filters.tech?.length, filters.posted, filters.company, filters.source];
   const moreActive = more.filter(Boolean).length;
@@ -115,6 +120,7 @@ export function JobFiltersForm({
           allLabel={defaults?.elig ?? "Any"}
           options={[...ELIGIBILITY.map((e) => ({ value: e, label: ELIGIBILITY_LABELS[e] })), { value: "unchecked", label: "Not checked" }]}
         />
+        <Select name="route" label="Route" value={filters.route} allLabel={defaults?.route ?? "Any"} options={ROUTES.map((r) => ({ value: r, label: routeLabel(r, homeCountry) }))} />
         {!hideStatus && (
           <Select
             name="status"
