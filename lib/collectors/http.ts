@@ -35,11 +35,12 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
 }
 
 /**
- * GET a public JSON API, with clear errors for "not found" and other failures.
+ * GET a public API, with clear errors for "not found" and other failures.
  * Respects the host's robots.txt; retries a network error, 429 or 502-504 up
  * to twice (honouring a short Retry-After) within the request's time limit.
+ * Returns the OK response, body unread.
  */
-export async function getJson(url: string, ctx: CollectContext, notFound: string): Promise<unknown> {
+async function getOk(url: string, ctx: CollectContext, notFound: string, accept: string): Promise<Response> {
   // Every source respects its host's robots.txt, documented API or not.
   if (!(await apiAllowedByRobots(url, ctx.fetch))) {
     throw new CollectorError(`${new URL(url).host}/robots.txt does not allow JobFlow to read ${new URL(url).pathname}`);
@@ -51,7 +52,7 @@ export async function getJson(url: string, ctx: CollectContext, notFound: string
     let wait: number | undefined = delays[attempt];
     try {
       response = await ctx.fetch(url, {
-        headers: { accept: "application/json", "user-agent": USER_AGENT },
+        headers: { accept, "user-agent": USER_AGENT },
         signal: ctx.signal,
         cache: "no-store",
       });
@@ -78,11 +79,38 @@ export async function getJson(url: string, ctx: CollectContext, notFound: string
   response = response!;
   if (response.status === 404) throw new CollectorError(notFound);
   if (!response.ok) throw new CollectorError(`${new URL(url).host} answered HTTP ${response.status}`);
+  return response;
+}
+
+/** GET a public JSON API (see `getOk`). */
+export async function getJson(url: string, ctx: CollectContext, notFound: string): Promise<unknown> {
+  const response = await getOk(url, ctx, notFound, "application/json");
   try {
     return await response.json();
   } catch {
     throw new CollectorError(`${new URL(url).host} did not answer with JSON`);
   }
+}
+
+/** Largest feed read (Personio's own board is ~0.5 MB). */
+const MAX_TEXT_BYTES = 20_000_000;
+
+/** GET a public XML feed as text (see `getOk`); an HTML answer (a page, not the feed) is an error. */
+export async function getXml(url: string, ctx: CollectContext, notFound: string): Promise<string> {
+  const response = await getOk(url, ctx, notFound, "application/xml, text/xml");
+  const type = response.headers.get("content-type") ?? "";
+  if (/html/i.test(type)) {
+    await response.body?.cancel().catch(() => {});
+    throw new CollectorError(`${new URL(url).host} answered with a web page, not an XML feed`);
+  }
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    throw new CollectorError(`Reading the feed from ${new URL(url).host} failed`);
+  }
+  if (text.length > MAX_TEXT_BYTES) throw new CollectorError(`The feed from ${new URL(url).host} is too large`);
+  return text;
 }
 
 /** Greenhouse escapes its HTML once (`&lt;p&gt;`); undo that, leaving inner entities for htmlToText. */
@@ -93,6 +121,26 @@ export function unescapeHtml(s: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#39;|&#x27;|&apos;/gi, "'")
     .replace(/&amp;/g, "&");
+}
+
+/** Longest location text a job may have (`normalizedJobSchema`). */
+const MAX_LOCATION = 300;
+
+/**
+ * Join a posting's locations for the location field, within its length
+ * limit: as many as fit, then "+N more" (a nationwide role can list 100
+ * offices). The full list stays in the payload. Pure.
+ */
+export function joinLocations(parts: string[], max = MAX_LOCATION): string | undefined {
+  const unique = [...new Set(parts.map((p) => p.trim()).filter(Boolean))];
+  if (unique.length === 0) return undefined;
+  const all = unique.join(" / ");
+  if (all.length <= max) return all;
+  for (let n = unique.length - 1; n >= 1; n--) {
+    const text = `${unique.slice(0, n).join(" / ")} / +${unique.length - n} more`;
+    if (text.length <= max) return text;
+  }
+  return `${unique[0].slice(0, max - 12)}… / +${unique.length - 1} more`;
 }
 
 /** Drop the bulky text fields from a payload kept as `raw`: the description is stored on its own. */

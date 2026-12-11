@@ -14,7 +14,7 @@ const TRACKING_PARAMS = new Set([
 export type UrlIdentity = {
   canonicalUrl: string;
   /** Source-specific listing id when the URL reveals one. */
-  platform?: "linkedin" | "greenhouse" | "lever" | "ashby" | "workable";
+  platform?: "linkedin" | "greenhouse" | "lever" | "ashby" | "workable" | "recruitee" | "personio";
   platformId?: string;
 };
 
@@ -74,6 +74,23 @@ export function canonicalizeJobUrl(input: string | null | undefined): UrlIdentit
   if (host === "apply.workable.com") {
     const m = path.match(/^(?:\/[^/]+)?\/j\/([0-9A-Za-z]{6,})/);
     if (m) return { canonicalUrl: `https://apply.workable.com/j/${m[1].toUpperCase()}`, platform: "workable", platformId: m[1].toUpperCase() };
+  }
+
+  // Recruitee: <company>.recruitee.com/o/<offer-slug>[/c/new]. Slugs are unique per company only.
+  const recruitee = host.match(/^([a-z0-9-]+)\.recruitee\.com$/)?.[1];
+  if (recruitee) {
+    const m = path.match(/^\/o\/([a-z0-9-]+)/i);
+    if (m) {
+      const slug = m[1].toLowerCase();
+      return { canonicalUrl: `https://${recruitee}.recruitee.com/o/${slug}`, platform: "recruitee", platformId: `${recruitee}/${slug}` };
+    }
+  }
+
+  // Personio: <company>.jobs.personio.de|.com/job/<id>. Ids are Personio-wide numbers.
+  const personio = host.match(/^([a-z0-9-]+)\.jobs\.personio\.(?:de|com)$/)?.[1];
+  if (personio) {
+    const m = path.match(/^\/job\/(\d+)/);
+    if (m) return { canonicalUrl: `https://${personio}.jobs.personio.de/job/${m[1]}`, platform: "personio", platformId: m[1] };
   }
 
   const kept = [...url.searchParams.entries()]

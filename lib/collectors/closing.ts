@@ -29,7 +29,7 @@ const ID_CHUNK = 100;
  * the key.
  */
 export function boardKey(sourceType: string, config: unknown): { field: string; value: string } | null {
-  const field = ({ greenhouse: "board", lever: "site", ashby: "org", workable: "account" } as Record<string, string>)[sourceType];
+  const field = ({ greenhouse: "board", lever: "site", ashby: "org", workable: "account", recruitee: "company", personio: "company" } as Record<string, string>)[sourceType];
   if (!field || !config || typeof config !== "object") return null;
   const value = (config as Record<string, unknown>)[field];
   return typeof value === "string" && value ? { field, value } : null;

@@ -110,6 +110,6 @@ export async function scanCompanySite(website: string, ctx: WebContext, maxCaree
   }
 
   scan.boards = [...keyed.values()];
-  if (scan.boards.length === 0) scan.notes.push("No Greenhouse, Lever, Ashby or Workable board found on the site");
+  if (scan.boards.length === 0) scan.notes.push("No Greenhouse, Lever, Ashby, Workable, Recruitee or Personio board found on the site");
   return scan;
 }

@@ -1,20 +1,22 @@
 // Recognising applicant-tracking-system (ATS) boards in URLs and HTML.
 // Pure; tested in discovery.test.ts.
 
-export type AtsType = "greenhouse" | "lever" | "ashby" | "workable";
+export type AtsType = "greenhouse" | "lever" | "ashby" | "workable" | "recruitee" | "personio";
+
+const ATS_TYPES: readonly string[] = ["greenhouse", "lever", "ashby", "workable", "recruitee", "personio"];
 
 /** One ATS board: enough to build a source config and a unique board key. */
 export type AtsRef = { type: AtsType; slug: string; region?: "eu" };
 
-/** `greenhouse:vercel`, `lever:eu:palantir`, `ashby:ramp`, `workable:sumble-inc`. Unique per user. */
+/** `greenhouse:vercel`, `lever:eu:palantir`, `ashby:ramp`, `workable:sumble-inc`, `recruitee:bunq`, `personio:personio`. Unique per user. */
 export function boardKey(ref: AtsRef): string {
   return [ref.type, ...(ref.region ? [ref.region] : []), ref.slug.toLowerCase()].join(":");
 }
 
 export function parseBoardKey(key: string): AtsRef | null {
   const parts = key.split(":");
-  const type = parts[0];
-  if (type !== "greenhouse" && type !== "lever" && type !== "ashby" && type !== "workable") return null;
+  const type = parts[0] as AtsType;
+  if (!ATS_TYPES.includes(type)) return null;
   if (parts.length === 3 && type === "lever" && parts[1] === "eu") return { type, region: "eu", slug: parts[2] };
   if (parts.length === 2 && parts[1]) return { type, slug: parts[1] };
   return null;
@@ -25,6 +27,8 @@ export function boardUrl(ref: AtsRef): string {
   if (ref.type === "greenhouse") return `https://job-boards.greenhouse.io/${ref.slug}`;
   if (ref.type === "lever") return `https://jobs.${ref.region === "eu" ? "eu." : ""}lever.co/${ref.slug}`;
   if (ref.type === "workable") return `https://apply.workable.com/${ref.slug}/`;
+  if (ref.type === "recruitee") return `https://${ref.slug}.recruitee.com/`;
+  if (ref.type === "personio") return `https://${ref.slug}.jobs.personio.de/`;
   return `https://jobs.ashbyhq.com/${ref.slug}`;
 }
 
@@ -33,6 +37,7 @@ export function boardConfig(ref: AtsRef, companyName: string): Record<string, st
   if (ref.type === "greenhouse") return { board: ref.slug, companyName };
   if (ref.type === "lever") return { site: ref.slug, companyName, ...(ref.region ? { region: ref.region } : {}) };
   if (ref.type === "workable") return { account: ref.slug, companyName };
+  if (ref.type === "recruitee" || ref.type === "personio") return { company: ref.slug, companyName };
   return { org: ref.slug, companyName };
 }
 
@@ -41,6 +46,10 @@ const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const NOT_A_BOARD = new Set(["embed", "api", "v1", "jobs", "job", "j", "apply", "static", "assets", "careers", "search", "privacy", "login", "signin"]);
 /** Workable subdomains that are Workable's own sites, not an account's legacy board. */
 const WORKABLE_OWN = new Set(["www", "apply", "jobs", "help", "resources", "api", "careers", "status", "engineering", "developers", "app", "id", "blog"]);
+/** Recruitee subdomains that are Recruitee's own sites (careers.recruitee.com redirects to "not hosted"). */
+const RECRUITEE_OWN = new Set(["www", "app", "api", "docs", "support", "help", "careers", "blog", "status", "cdn", "assets", "partners", "marketplace", "academy"]);
+/** Personio subdomains under jobs.personio.* that are Personio's own. */
+const PERSONIO_OWN = new Set(["www", "api", "app", "assets", "static", "cdn"]);
 
 function cleanSlug(s: string | null | undefined): string | null {
   if (!s) return null;
@@ -105,6 +114,20 @@ export function atsFromUrl(input: string): AtsRef | null {
   if (sub && !WORKABLE_OWN.has(sub)) {
     const slug = cleanSlug(sub);
     return slug ? { type: "workable", slug } : null;
+  }
+  // Recruitee: <company>.recruitee.com[/o/<offer>], the feed or the careers API.
+  // A company on its own domain (careers.bunq.com) is only recognised when a
+  // page links its recruitee.com address.
+  const recruitee = host.match(/^([a-z0-9-]+)\.recruitee\.com$/)?.[1];
+  if (recruitee && !RECRUITEE_OWN.has(recruitee)) {
+    const slug = cleanSlug(recruitee);
+    return slug ? { type: "recruitee", slug } : null;
+  }
+  // Personio: <company>.jobs.personio.de|.com[/job/<id>], or the /xml feed.
+  const personio = host.match(/^([a-z0-9-]+)\.jobs\.personio\.(?:de|com)$/)?.[1];
+  if (personio && !PERSONIO_OWN.has(personio)) {
+    const slug = cleanSlug(personio);
+    return slug ? { type: "personio", slug } : null;
   }
   return null;
 }

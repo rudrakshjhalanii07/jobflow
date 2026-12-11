@@ -768,6 +768,80 @@ and the board's name). Net for now: 3 companies, 13 postings read, no new
 job in the default view, nothing irrelevant stored. The adapter's yield
 depends on lead sources that bring Workable companies; HN brings few.
 
+**Stages 3 and 4: Recruitee and Personio (2026-12-11).**
+
+- **Access, Recruitee.** `GET https://<company>.recruitee.com/api/feeds/offers.xml`:
+  the public XML job feed Recruitee documents for job boards, no key. The
+  Careers Site JSON API (`/api/offers/`) needs an employer-issued
+  `X-Careers-Sites-Token` from 10 Feb 2027 (401 without it); Recruitee's
+  documentation says the XML feed and the jobs widget are not covered by
+  that token, so JobFlow never calls the JSON API (a test checks this) and
+  is unaffected by the deadline. A company on its own domain redirects
+  robots.txt there (Hostaway: `Disallow: /v/` only); an unknown company
+  answers 404.
+- **Access, Personio.** `GET https://<company>.jobs.personio.de/xml?language=en`:
+  the public XML feed Personio documents for publishing positions on other
+  sites, no key (the same feed answers on `jobs.personio.com`). robots.txt:
+  `Allow: /`. Unknown company: 404; nothing open: an empty list. The
+  authenticated Personio API is employer-only and not used.
+- **XML** (`lib/collectors/xml.ts`): a small reader (elements, CDATA,
+  entities), no new dependency. `getXml` in `lib/collectors/http.ts` shares
+  `getJson`'s robots.txt check and retries, and refuses an HTML answer (a
+  page, not the feed).
+- **Recruitee adapter** (`lib/collectors/recruitee.ts`): every published
+  offer with description and requirements. Remote / hybrid / on-site flags
+  become the workplace type; a remote offer's location is its countries
+  (`Remote (United States)`; Recruitee lists the cities it hires around),
+  otherwise `City, Region, Country`; employment type from
+  `employment_type_code` (`*_fixed_term` = contract); salary with currency
+  and period when posted; department, category, tags and country codes kept.
+  Source URL is the offer on `<company>.recruitee.com/o/<slug>` (one
+  canonical URL; it redirects to a company's own domain), apply URL is
+  Recruitee's own apply link. The company name in the feed is the
+  board-name identity signal.
+- **Personio adapter** (`lib/collectors/personio.ts`): every position with
+  Personio's combined description (or its sections with headings). Offices
+  are names only, no country (`Berlin / Munich`); an office called "Remote"
+  is the only workplace signal. Employment from `employmentType` with
+  `schedule` (intern/trainee = internship, working student = part-time,
+  fixed term = contract). Board name: the legal entity (`subcompany`) most
+  positions name, preferring one that matches the company (groups list
+  their subsidiaries).
+- **Location length (every board adapter).** A location longer than the
+  300-character field made the posting invalid: Hostaway's remote EMEA
+  roles list ~30 countries, 1KOMMA5°'s nationwide roles 100+ offices.
+  `joinLocations` keeps as many as fit, then "+N more"; the full list stays
+  in the payload. Workable uses it too.
+- **Wired in**: board keys `recruitee:<company>` and `personio:<company>`;
+  URLs recognised in posts and careers pages (`<company>.recruitee.com`,
+  `<company>.jobs.personio.de|.com`; the ATSs' own sites are not boards; a
+  Recruitee company on its own domain is found only when a page links its
+  recruitee.com address); canonical posting URLs for cross-source dedup
+  (`recruitee` id = `<company>/<slug>`, `personio` id = position id);
+  closing uses `metadata.company`; the HN link check reads the feed once per
+  board and closes a job whose posting left it. Not added to slug guesses.
+- **No migration**: `20261211120000_more_ats_sources.sql` (applied) already
+  allows `recruitee` and `personio`.
+- Tests: 19 new (`lib/collectors/xml-feeds.test.ts`), 242 in total.
+
+Real check (read-only, owner's profile, 2026-12-11; nothing written).
+These boards were picked by hand to exercise the adapters, not found by
+discovery: HN leads brought 1 Recruitee company and no Personio company.
+
+| Board | Postings | Kept by the screen | Strong (relevant and open) |
+|---|---|---|---|
+| `recruitee:hostaway` | 7 | 2 (remote Europe backend roles, eligibility unclear) | 0 |
+| `recruitee:bunq` | 21 | 2 (Amsterdam hybrid, unclear) | 0 |
+| `recruitee:channable` | 10 | 2 (Utrecht hybrid, unclear) | 0 |
+| `personio:personio` | 58 | 15 (Munich/Berlin/London/Dublin, unclear) | 0 |
+| `personio:1komma5grad` | 356 | 253 (mostly German-titled roles the matcher sends to review) | 0 |
+| `personio:tado` | 0 (empty feed) | 0 | 0 |
+
+Every posting read and validated (0 problems). Observations, not changed:
+Personio gives no country, so eligibility stays unclear for on-site roles;
+German titles ("(m/w/d)") pass the title gate as "review", so a large German
+board would fill the review queue if it were ever activated.
+
 #### Automated discovery, Phases 2 and 3: boards and discovery (live and deployed 2026-12-10)
 
 Built:

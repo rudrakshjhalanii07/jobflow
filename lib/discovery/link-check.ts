@@ -4,8 +4,9 @@
 //
 // 1. The HN post itself, through the official HN API: deleted, or edited to
 //    say the role is filled ("[FILLED]", "no longer hiring", ...).
-// 2. A link to one posting on an ATS (Greenhouse, Lever, Ashby, Workable), asked of
-//    the ATS's own API: the posting no longer exists.
+// 2. A link to one posting on an ATS (Greenhouse, Lever, Ashby, Workable,
+//    Recruitee, Personio), asked of the ATS's own API or feed: the posting
+//    no longer exists.
 //
 // Either one closes the job. A careers page or company site that answers
 // 404/410 only flags the link as broken: a moved page says nothing about the
@@ -13,6 +14,7 @@
 // and changes nothing. The verdict rules are pure; `checkHnJob` fetches.
 
 import { atsFromUrl, decodeEntities, isShortLink } from "./ats";
+import { children, parseXml, textOf } from "@/lib/collectors/xml";
 import { apiAllowedByRobots, fetchRedirect, fetchStatus, type WebContext } from "./web";
 
 export type LinkVerdict = {
@@ -65,7 +67,7 @@ export function hnVerdict(id: string, item: unknown): LinkVerdict {
   return { verdict: "open", reason: "The HN post is still up.", evidence };
 }
 
-export type AtsPosting = { type: "greenhouse" | "lever" | "ashby" | "workable"; slug: string; id: string; region?: "eu" };
+export type AtsPosting = { type: "greenhouse" | "lever" | "ashby" | "workable" | "recruitee" | "personio"; slug: string; id: string; region?: "eu" };
 
 /** One posting on an ATS, from its public URL; null for a board, a careers page or anything else. Pure. */
 export function atsPostingFromUrl(input: string): AtsPosting | null {
@@ -87,6 +89,15 @@ export function atsPostingFromUrl(input: string): AtsPosting | null {
     const i = parts.indexOf("j");
     const id = i >= 0 ? parts[i + 1] : undefined;
     return id && /^[0-9A-Za-z]{6,}$/.test(id) ? { type: "workable", slug: ref.slug, id: id.toUpperCase() } : null;
+  }
+  if (ref.type === "recruitee") {
+    // /o/<offer-slug>[/c/new]: the slug is the offer's id within the company.
+    const id = parts[0] === "o" ? parts[1]?.toLowerCase() : undefined;
+    return id && /^[a-z0-9-]+$/.test(id) ? { type: "recruitee", slug: ref.slug, id } : null;
+  }
+  if (ref.type === "personio") {
+    const id = parts[0] === "job" ? parts[1] : undefined;
+    return id && /^\d+$/.test(id) ? { type: "personio", slug: ref.slug, id } : null;
   }
   if (ref.type === "lever" || ref.type === "ashby") {
     const id = parts[1];
@@ -118,7 +129,7 @@ export type LinkCheckContext = {
   fetch: typeof fetch;
   web: WebContext;
   timeoutMs: number;
-  /** Ashby and Workable posting ids per board (key "type:slug"), fetched once per run. */
+  /** Ashby, Workable, Recruitee and Personio posting ids per board (key "type:slug"), fetched once per run. */
   ashbyBoards: Map<string, Promise<Set<string> | null>>;
 };
 
@@ -138,6 +149,32 @@ async function getJson(url: string, ctx: LinkCheckContext): Promise<{ status: nu
   }
 }
 
+/** A public XML feed's posting ids: Recruitee offer slugs, Personio position ids. Null when it can't be read. */
+async function feedIds(p: AtsPosting, ctx: LinkCheckContext): Promise<Set<string> | null> {
+  const url =
+    p.type === "recruitee"
+      ? `https://${encodeURIComponent(p.slug)}.recruitee.com/api/feeds/offers.xml`
+      : `https://${encodeURIComponent(p.slug)}.jobs.personio.de/xml?language=en`;
+  if (!(await apiAllowedByRobots(url, ctx.fetch))) return null;
+  try {
+    const res = await ctx.fetch(url, {
+      headers: { accept: "application/xml, text/xml", "user-agent": USER_AGENT },
+      signal: AbortSignal.timeout(ctx.timeoutMs),
+      cache: "no-store",
+    });
+    if (res.status !== 200 || /html/i.test(res.headers.get("content-type") ?? "")) {
+      await res.body?.cancel().catch(() => {});
+      return null;
+    }
+    const root = parseXml(await res.text());
+    if (root.name !== (p.type === "recruitee" ? "offers" : "workzag-jobs")) return null;
+    const items = p.type === "recruitee" ? children(root, "offer").map((o) => textOf(o, "slug")?.toLowerCase()) : children(root, "position").map((o) => textOf(o, "id"));
+    return new Set(items.filter((id): id is string => Boolean(id)));
+  } catch {
+    return null;
+  }
+}
+
 async function postingVerdict(p: AtsPosting, url: string, ctx: LinkCheckContext): Promise<LinkVerdict> {
   const gone: LinkVerdict = { verdict: "closed", reason: `The ${label(p.type)} posting no longer exists.`, evidence: url };
   const open: LinkVerdict = { verdict: "open", reason: `The ${label(p.type)} posting is still listed.`, evidence: url };
@@ -152,9 +189,14 @@ async function postingVerdict(p: AtsPosting, url: string, ctx: LinkCheckContext)
     const r = await getJson(`https://${host}/v0/postings/${encodeURIComponent(p.slug)}/${p.id}`, ctx);
     return !r ? unknown : r.status === 404 ? gone : r.status === 200 ? open : unknown;
   }
-  // Ashby and Workable have no per-posting endpoint: read the board once and look for the id.
+  // Ashby, Workable, Recruitee and Personio have no per-posting endpoint JobFlow uses:
+  // read the board once and look for the id.
   const boardKey = `${p.type}:${p.slug}`;
   let board = ctx.ashbyBoards.get(boardKey);
+  if (!board && (p.type === "recruitee" || p.type === "personio")) {
+    board = feedIds(p, ctx);
+    ctx.ashbyBoards.set(boardKey, board);
+  }
   if (!board) {
     const url =
       p.type === "workable"
@@ -172,7 +214,7 @@ async function postingVerdict(p: AtsPosting, url: string, ctx: LinkCheckContext)
 }
 
 function label(type: AtsPosting["type"]) {
-  return { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable" }[type];
+  return { greenhouse: "Greenhouse", lever: "Lever", ashby: "Ashby", workable: "Workable", recruitee: "Recruitee", personio: "Personio" }[type];
 }
 
 /** Check one HN job: its post, then its apply link unless that is the post itself. */

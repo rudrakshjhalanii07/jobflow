@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { EmploymentType } from "@/lib/domain";
 import type { NormalizedJobInput } from "@/lib/ingestion/schema";
-import { boardSlug, getJson, parseConfig, withoutKeys } from "./http";
+import { boardSlug, getJson, joinLocations, parseConfig, withoutKeys } from "./http";
 import { CollectorError, type SourceAdapter } from "./types";
 
 /**
@@ -123,7 +123,7 @@ export function mergeByShortcode(jobs: WorkableJob[]): WorkableJob[] {
 export function mapWorkableJob(job: WorkableJob, config: WorkableConfig, boardName?: string | null): NormalizedJobInput {
   const remote = job.telecommuting === true;
   const places = placesOf(job);
-  const location = [...new Set(places.map((p) => placeText(p, remote)))].join(" / ") || (remote ? "Remote" : undefined);
+  const location = joinLocations(places.map((p) => placeText(p, remote))) ?? (remote ? "Remote" : undefined);
   const countries = [...new Set(places.map((p) => p.code).filter((c): c is string => Boolean(c)))];
   const published = job.published_on ?? job.created_at;
   return {
