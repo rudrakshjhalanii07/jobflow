@@ -60,7 +60,7 @@ export function linkedinJobUrl(id: string): string {
 
 /** Lines LinkedIn adds to a job card that are not its title, company or location. */
 const NOTE =
-  /^(actively recruiting|actively hiring|easy apply|promoted|be an early applicant|early applicant|top applicant|new|reposted.*|viewed|applied|in your network|fast growing|hiring|\d+ (school |company )?alum(ni|nus|na)?( works? here)?|\d+ connections?( works? here)?|\d+\+? applicants?|over \d+ applicants|apply with resume.*|your profile matches.*|.*matches your (skills|preferences|job preferences).*|\d+ (seconds?|minutes?|hours?|days?|weeks?|months?) ago|just now|response insights.*|\d+% match|.*recently posted.*)$/i;
+  /^(actively recruiting|actively hiring|easy apply|promoted|be an early applicant|early applicant|top applicant|new|reposted.*|viewed|applied|in your network|fast growing|hiring|\d+ (school |company )?alum(ni|nus|na)?( works? here)?|\d+ connections?( works? here)?|\d+\+? applicants?|over \d+ applicants|apply with resume.*|your profile matches.*|.*matches your (skills|preferences|job preferences).*|\d+ (seconds?|minutes?|hours?|days?|weeks?|months?) ago|just now|response insights.*|\d+% match|.*recently posted.*|.*\b(actively hiring|actively recruiting|is hiring|are hiring|hiring now|response rate|responds? (quickly|within).*|works? here|school alumni?|company alumni?)\b.*)$/i;
 const PAY = /([$€£₹]|\b(usd|eur|gbp|inr)\b)\s?\d|\d\s?(k|l|lpa|lakh)\b.*\/(yr|year|mo|month|hr|hour)|\/(yr|hr|mo)\b|\bper (year|hour|month|annum)\b/i;
 /** Lines that are the alert's own text, not a job's. */
 const CHROME =

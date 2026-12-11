@@ -84,6 +84,36 @@ describe("LinkedIn alert emails", () => {
     ]);
   });
 
+  it("treats LinkedIn's company lines as notes, not as the location (seen in real alerts, 2026-12-12)", () => {
+    const text = `Schneider Electric is hiring a Product Owner - Website
+Jobs you may be interested in
+
+Product Owner - Website
+Schneider Electric
+Mumbai
+This company is actively hiring
+View job: https://www.linkedin.com/comm/jobs/view/4100000001/?trk=x
+
+Product Manager
+Fluent Health
+Mumbai Metropolitan Region
+View job: https://www.linkedin.com/comm/jobs/view/4100000002/?trk=x
+
+Software Engineer
+Razorpay
+Bengaluru
+This company is actively hiring
+High response rate
+3 school alumni work here
+View job: https://www.linkedin.com/comm/jobs/view/4100000003/?trk=x`;
+    expect(jobsFromText(text).map((j) => [j.title, j.company, j.location])).toEqual([
+      ["Product Owner - Website", "Schneider Electric", "Mumbai"],
+      ["Product Manager", "Fluent Health", "Mumbai Metropolitan Region"],
+      ["Software Engineer", "Razorpay", "Bengaluru"],
+    ]);
+    expect(jobsFromText(text)[2].notes).toEqual(["This company is actively hiring", "High response rate", "3 school alumni work here"]);
+  });
+
   it("reads the HTML part when needed, card by card", () => {
     const jobs = jobsFromHtml(HTML);
     expect(jobs.map((j) => [j.linkedinId, j.title, j.company, j.location])).toEqual([
