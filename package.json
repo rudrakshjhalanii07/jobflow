@@ -14,7 +14,8 @@
     "test:e2e": "playwright test",
     "backfill:eligibility": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/backfill-eligibility.ts",
     "discover": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/discover.ts",
-    "check-links": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-links.ts"
+    "check-links": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-links.ts",
+    "rescreen:alerts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/rescreen-alerts.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

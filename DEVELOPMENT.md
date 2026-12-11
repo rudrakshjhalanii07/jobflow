@@ -917,6 +917,13 @@ product manager roles.
   Screened-out postings: 57 product titles, 33 open to the owner. Board ones
   return when their board is collected; ones from LinkedIn alerts are not
   re-sent, so they stay screened out unless re-screened by hand.
+- **`pnpm rescreen:alerts`** re-screens screened-out LinkedIn alert jobs with
+  today's rules and profile (dry run by default; `--as-if="Product manager"`
+  previews roles not chosen yet; `--write` stores the ones that pass through
+  the normal ingestion, idempotent per screen key). Only what the alert said
+  is used; the screened record stays as history. Dry run 2026-12-12: 27
+  screened out; 0 pass with engineering only, 26 as if Product manager were
+  targeted (all relevant, all eligible).
 - Tests: 4 new, 263 in total. No migration.
 
 #### Phase 4: LinkedIn job alerts via Gmail (2026-12-11; built)
