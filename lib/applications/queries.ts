@@ -3,7 +3,7 @@ import { z } from "zod";
 import { pageInfo, pageRange, searchTerm } from "@/lib/list-params";
 import { RANGE_NOT_SATISFIABLE } from "@/lib/jobs/queries";
 import type { ServerSupabase } from "@/lib/supabase/server";
-import { sortStatuses, type ApplicationListState } from "./schema";
+import { followUpBucket, sortStatuses, type ApplicationListState, type FollowUpBucket } from "./schema";
 
 export async function listStatuses(supabase: ServerSupabase, userId: string) {
   const { data, error } = await supabase
@@ -98,7 +98,7 @@ export async function getApplication(supabase: ServerSupabase, userId: string, i
   const { data, error } = await supabase
     .from("applications")
     .select(
-      "*, status:application_statuses(id, label, is_closed, system_key), job:jobs!applications_job_id_fkey(id, title, company_name, location, workplace_type, employment_type, apply_url, source_url, effective_relevance, relevance, relevance_override)",
+      "*, status:application_statuses(id, label, is_closed, system_key), job:jobs!applications_job_id_fkey(id, title, company_name, company_id, location, workplace_type, employment_type, source, apply_url, source_url, effective_relevance, relevance, relevance_override), employer:companies!applications_company_id_fkey(id, name), agency:companies!applications_agency_owner_fk(id, name), recruiter:contacts!applications_recruiter_owner_fk(id, name, email, linkedin_url)",
     )
     .eq("user_id", userId)
     .eq("id", id)
@@ -128,3 +128,37 @@ export async function getApplication(supabase: ServerSupabase, userId: string, i
 }
 
 export type ApplicationDetail = NonNullable<Awaited<ReturnType<typeof getApplication>>>;
+
+// --- follow-ups across applications -------------------------------------------------
+
+const FOLLOW_UP_COLUMNS =
+  "id, kind, title, due_at, status, note, application:applications!follow_up_reminders_application_owner_fk!inner(id, status:application_statuses!inner(label, is_closed), job:jobs!applications_job_id_fkey!inner(id, title, company_name))";
+
+/**
+ * Pending interviews and follow-ups for every application, sorted by due date
+ * and grouped by calendar day in the user's time zone. Done and dismissed
+ * ones are history and stay on the application page.
+ */
+export async function listFollowUps(
+  supabase: ServerSupabase,
+  userId: string,
+  { now = new Date(), timeZone, kind, limit = 500 }: { now?: Date; timeZone?: string | null; kind?: "interview" | "application_follow_up"; limit?: number } = {},
+) {
+  const query = supabase
+    .from("follow_up_reminders")
+    .select(FOLLOW_UP_COLUMNS)
+    .eq("user_id", userId)
+    .in("status", ["pending", "notified"])
+    .in("kind", kind ? [kind] : ["interview", "application_follow_up"])
+    .order("due_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(limit);
+  const { data, error } = await query;
+  if (error) throw new Error(`Could not load follow-ups: ${error.message}`);
+  const items = (data ?? []).map((r) => ({ ...r, bucket: followUpBucket(r.due_at, now, timeZone) }));
+  const groups: Record<FollowUpBucket, typeof items> = { overdue: [], today: [], upcoming: [] };
+  for (const item of items) groups[item.bucket].push(item);
+  return { items, groups };
+}
+
+export type FollowUpItem = Awaited<ReturnType<typeof listFollowUps>>["items"][number];

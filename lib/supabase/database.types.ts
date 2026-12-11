@@ -101,15 +101,19 @@ export type Database = {
       }
       applications: {
         Row: {
+          agency_company_id: string | null
           applied_at: string | null
+          channel: string | null
           company_id: string | null
           cover_letter: string | null
           created_at: string
+          employer_disclosed: boolean
           id: string
           job_id: string
           next_follow_up_at: string | null
           next_interview_at: string | null
           notes: string | null
+          recruiter_contact_id: string | null
           resume_version: string | null
           salary_expectation: string | null
           status_changed_at: string
@@ -118,15 +122,19 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          agency_company_id?: string | null
           applied_at?: string | null
+          channel?: string | null
           company_id?: string | null
           cover_letter?: string | null
           created_at?: string
+          employer_disclosed?: boolean
           id?: string
           job_id: string
           next_follow_up_at?: string | null
           next_interview_at?: string | null
           notes?: string | null
+          recruiter_contact_id?: string | null
           resume_version?: string | null
           salary_expectation?: string | null
           status_changed_at?: string
@@ -135,15 +143,19 @@ export type Database = {
           user_id: string
         }
         Update: {
+          agency_company_id?: string | null
           applied_at?: string | null
+          channel?: string | null
           company_id?: string | null
           cover_letter?: string | null
           created_at?: string
+          employer_disclosed?: boolean
           id?: string
           job_id?: string
           next_follow_up_at?: string | null
           next_interview_at?: string | null
           notes?: string | null
+          recruiter_contact_id?: string | null
           resume_version?: string | null
           salary_expectation?: string | null
           status_changed_at?: string
@@ -152,6 +164,13 @@ export type Database = {
           user_id?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "applications_agency_owner_fk"
+            columns: ["agency_company_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id", "user_id"]
+          },
           {
             foreignKeyName: "applications_company_id_fkey"
             columns: ["company_id"]
@@ -171,6 +190,13 @@ export type Database = {
             columns: ["job_id", "user_id"]
             isOneToOne: false
             referencedRelation: "jobs"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "applications_recruiter_owner_fk"
+            columns: ["recruiter_contact_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
             referencedColumns: ["id", "user_id"]
           },
           {

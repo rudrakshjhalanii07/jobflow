@@ -24,7 +24,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/companies", label: "Companies", icon: Building2, milestone: 4 },
   { href: "/contacts", label: "Contacts", icon: Users, milestone: 4 },
   { href: "/outreach", label: "Outreach", icon: Mail, milestone: 4 },
-  { href: "/follow-ups", label: "Follow-ups", icon: BellRing, milestone: 4 },
+  { href: "/follow-ups", label: "Follow-ups", icon: BellRing },
   { href: "/analytics", label: "Analytics", icon: BarChart3, milestone: 5 },
   { href: "/sources", label: "Sources", icon: Radar },
   { href: "/settings", label: "Settings", icon: Settings },

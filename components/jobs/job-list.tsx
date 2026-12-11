@@ -2,6 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { SOURCE_LABELS, isOneOf, JOB_SOURCES } from "@/lib/domain";
 import { ApplicationBadge } from "@/components/applications/application-badge";
+import { StartApplications } from "@/components/applications/start-application";
 import { effectiveRelevance, firstOf, type JobListItem } from "@/lib/jobs/queries";
 import { employmentLabel, formatExperience, formatSalary, relativeDate, workplaceUnlessInLocation } from "@/lib/format";
 import { ClosedMark } from "./closed-mark";
@@ -10,7 +11,7 @@ import { RelevanceMark } from "./relevance";
 import { TechChip, chipsFor } from "./tech-chips";
 import { TriageButtons } from "./triage-buttons";
 
-export function JobList({ jobs, homeCountry }: { jobs: JobListItem[]; homeCountry?: string | null }) {
+export function JobList({ jobs, homeCountry, startable = false }: { jobs: JobListItem[]; homeCountry?: string | null; startable?: boolean }) {
   return (
     <ul className="divide-y divide-border border-y border-border">
       {jobs.map((job) => {
@@ -68,6 +69,7 @@ export function JobList({ jobs, homeCountry }: { jobs: JobListItem[]; homeCountr
             </div>
             <div className="flex items-start gap-1 sm:flex-col sm:items-end">
               <TriageButtons jobId={job.id} status={job.triage_status} compact />
+              {startable && !firstOf(job.applications) && <StartApplications jobIds={[job.id]} />}
               {link && (
                 <a
                   href={link}

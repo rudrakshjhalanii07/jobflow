@@ -13,7 +13,7 @@ import { getApplication, listStatuses } from "@/lib/applications/queries";
 import { APPLICATION_DATE_LABELS } from "@/lib/applications/schema";
 import { absoluteDate, dayInputValue, formatDay, relativeDate, workplaceLabel } from "@/lib/format";
 import { effectiveRelevance, firstOf } from "@/lib/jobs/queries";
-import { ApplicationDates, ApplicationDetailsForm, DeleteApplication, type DateRow } from "./application-controls";
+import { ApplicationDates, ApplicationDetailsForm, ApplicationPeopleForm, DeleteApplication, type DateRow } from "./application-controls";
 
 export const metadata: Metadata = { title: "Application" };
 
@@ -23,6 +23,11 @@ const FIELD_LABELS: Record<string, string> = {
   salary_expectation: "salary expectation",
   cover_letter: "cover letter",
   notes: "notes",
+  channel: "how you applied",
+  company_id: "employer",
+  agency_company_id: "agency",
+  employer_disclosed: "employer disclosure",
+  recruiter_contact_id: "recruiter",
 };
 
 type HistoryRow = { id: string; action: string; details: unknown; created_at: string };
@@ -47,6 +52,14 @@ function describe(entry: HistoryRow, timeZone: string | null): string {
       return `${kind} “${d.title}” reopened`;
     case "application.date_removed":
       return `Removed ${kind.toLowerCase()} “${d.title}”`;
+    case "application.follow_up_scheduled":
+      return `Follow-up scheduled for ${absoluteDate(String(d.due_at), timeZone)} (${d.days} days after applying)`;
+    case "application.follow_ups_dismissed":
+      return `${d.count} pending follow-up${d.count === 1 ? "" : "s"} dismissed on moving to ${d.status}`;
+    case "application.people_updated": {
+      const fields = Array.isArray(d.fields) ? d.fields.map((f) => FIELD_LABELS[String(f)] ?? String(f)) : [];
+      return fields.length ? `Updated ${fields.join(", ")}` : "Updated who's involved";
+    }
     default:
       return entry.action;
   }
@@ -72,6 +85,11 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
     note: d.note,
     past: Date.parse(d.due_at) <= now,
   }));
+  const employer = firstOf(app.employer);
+  const agency = firstOf(app.agency);
+  const recruiter = firstOf(app.recruiter);
+  const employerMode = !app.employer_disclosed ? "undisclosed" : app.company_id && app.company_id !== job?.company_id ? "named" : "posting";
+  const employerLabel = employerMode === "undisclosed" ? "Client not disclosed" : employerMode === "named" ? employer?.name : job?.company_name;
   const statusChanges = app.history.filter((h) => h.action === "application.created" || h.action === "application.status_changed");
 
   return (
@@ -90,7 +108,8 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
             {job && <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />}
             <h1 className="text-3xl leading-tight sm:text-4xl">{job?.title}</h1>
             <p className="text-base">
-              <span className="font-medium">{job?.company_name}</span>
+              <span className="font-medium">{employerLabel}</span>
+              {agency && <span className="text-muted-foreground"> · via {agency.name}</span>}
               {job?.location && <span className="text-muted-foreground"> · {job.location}</span>}
               {workplaceLabel(job?.workplace_type ?? null) && <span className="text-muted-foreground"> · {workplaceLabel(job?.workplace_type ?? null)}</span>}
             </p>
@@ -127,6 +146,23 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
               salaryExpectation: app.salary_expectation ?? "",
               coverLetter: app.cover_letter ?? "",
               notes: app.notes ?? "",
+            }}
+          />
+
+          <h2 id="people" className="pt-6 text-xl">
+            Who&rsquo;s involved
+          </h2>
+          <ApplicationPeopleForm
+            applicationId={app.id}
+            postingCompany={job?.company_name ?? "The company"}
+            values={{
+              channel: app.channel ?? "",
+              employerMode,
+              employerName: employerMode === "named" ? (employer?.name ?? "") : "",
+              agencyName: agency?.name ?? "",
+              recruiterName: recruiter?.name ?? "",
+              recruiterEmail: recruiter?.email ?? "",
+              recruiterLinkedin: recruiter?.linkedin_url ?? "",
             }}
           />
         </section>

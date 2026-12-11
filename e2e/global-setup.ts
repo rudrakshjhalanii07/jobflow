@@ -1,14 +1,17 @@
 import { signedInClient, userA, userB, type TestUser } from "./env";
 
 const DEFAULT_LABELS: Record<string, [string, number]> = {
-  preparing: ["Preparing", 10],
-  applied: ["Applied", 20],
-  outreach_sent: ["Outreach sent", 30],
-  interview: ["Interview", 40],
-  offer: ["Offer", 50],
-  rejected: ["Rejected", 60],
-  withdrawn: ["Withdrawn", 70],
-  archived: ["Archived", 80],
+  interested: ["Interested", 10],
+  preparing: ["Preparing", 20],
+  ready_for_review: ["Ready for review", 30],
+  applied: ["Applied", 40],
+  assessment: ["Assessment", 50],
+  outreach_sent: ["Outreach sent", 60],
+  interview: ["Interview", 70],
+  offer: ["Offer", 80],
+  rejected: ["Rejected", 90],
+  withdrawn: ["Withdrawn", 100],
+  archived: ["Archived", 110],
 };
 
 /**
@@ -22,12 +25,13 @@ async function reset(user: TestUser) {
     if (r.error) throw new Error(`Reset ${user.email}: ${what}: ${r.error.message}`);
   };
   check("jobs", await client.from("jobs").delete().eq("user_id", userId));
+  check("contacts", await client.from("contacts").delete().eq("user_id", userId));
   check("companies", await client.from("companies").delete().eq("user_id", userId));
   check(
     "eligibility settings",
     await client
       .from("profiles")
-      .update({ residence_country: null, work_authorized_countries: [], needs_sponsorship_elsewhere: null, relocation: null })
+      .update({ residence_country: null, work_authorized_countries: [], needs_sponsorship_elsewhere: null, relocation: null, follow_up_settings: {} })
       .eq("id", userId),
   );
   check("custom statuses", await client.from("application_statuses").delete().eq("user_id", userId).is("system_key", null));

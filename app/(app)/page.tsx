@@ -2,11 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
 import { ArrowRight, Plus } from "lucide-react";
+import { FollowUpList } from "@/components/applications/follow-up-list";
 import { RelevanceMark } from "@/components/jobs/relevance";
 import { EmptyState, PageBody, PageHeader, SectionTitle } from "@/components/page";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { listFollowUps } from "@/lib/applications/queries";
 import { requireOnboardedUser } from "@/lib/auth";
+import { requestTime } from "@/lib/clock";
 import { isConfigured } from "@/lib/eligibility/classify";
 import { toEligibilityProfile } from "@/lib/eligibility/service";
 import { relativeDate, workplaceUnlessInLocation } from "@/lib/format";
@@ -34,7 +37,13 @@ function Stat({ label, value, href, note }: { label: string; value: number; href
 async function OverviewContent() {
   const { supabase, user, profile } = await requireOnboardedUser();
   const eligibilityConfigured = isConfigured(toEligibilityProfile(profile));
-  const o = await getOverview(supabase, user.id, eligibilityConfigured);
+  const now = new Date(await requestTime());
+  const [o, followUps] = await Promise.all([
+    getOverview(supabase, user.id, eligibilityConfigured),
+    listFollowUps(supabase, user.id, { now, timeZone: profile.timezone }),
+  ]);
+  const due = [...followUps.groups.overdue, ...followUps.groups.today];
+  const nextUp = due.length > 0 ? due.slice(0, 5) : followUps.groups.upcoming.slice(0, 3);
   const firstName = profile.full_name?.split(" ")[0];
 
   return (
@@ -110,8 +119,24 @@ async function OverviewContent() {
 
         <section className="grid gap-10 md:grid-cols-2">
           <div>
-            <SectionTitle>Follow-ups due</SectionTitle>
-            <p className="text-sm text-muted-foreground">Reminders arrive with milestone 4. Nothing is tracked here yet.</p>
+            <SectionTitle
+              aside={
+                <Link href="/follow-ups" className="text-sm text-muted-foreground hover:text-foreground">
+                  All follow-ups
+                </Link>
+              }
+            >
+              Follow-ups due
+            </SectionTitle>
+            <p className="mb-3 text-sm text-muted-foreground">
+              {followUps.groups.overdue.length > 0 && <span className="font-medium text-destructive">{followUps.groups.overdue.length} overdue. </span>}
+              {followUps.groups.today.length > 0 && `${followUps.groups.today.length} today. `}
+              {due.length === 0 &&
+                (followUps.items.length === 0
+                  ? "Nothing to chase. Moving an application to Applied adds a follow-up for later."
+                  : `Nothing due today. Next up:`)}
+            </p>
+            {nextUp.length > 0 && <FollowUpList items={nextUp} timeZone={profile.timezone} compact />}
           </div>
           <div>
             <SectionTitle>Today</SectionTitle>

@@ -7,13 +7,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { APPLICATION_DATE_KINDS, APPLICATION_DATE_LABELS } from "@/lib/applications/schema";
+import { APPLICATION_CHANNEL_LABELS, APPLICATION_CHANNELS, APPLICATION_DATE_KINDS, APPLICATION_DATE_LABELS, type EmployerMode } from "@/lib/applications/schema";
 import { cn } from "@/lib/utils";
 import {
   addApplicationDate,
   deleteApplication,
   deleteApplicationDate,
   saveApplicationDetails,
+  saveApplicationPeople,
   setApplicationDateDone,
 } from "../actions";
 
@@ -228,5 +229,121 @@ export function DeleteApplication({ applicationId }: { applicationId: string }) 
         </Button>
       </div>
     </div>
+  );
+}
+
+// --- who's involved -------------------------------------------------------------
+
+export type PeopleValues = {
+  channel: string;
+  employerMode: EmployerMode;
+  employerName: string;
+  agencyName: string;
+  recruiterName: string;
+  recruiterEmail: string;
+  recruiterLinkedin: string;
+};
+
+const selectClass =
+  "h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/40";
+
+/**
+ * Employer, agency and recruiter are separate facts. "Not disclosed" means the
+ * agency hasn't named its client: no employer is stored, never a guess.
+ */
+export function ApplicationPeopleForm({ applicationId, postingCompany, values }: { applicationId: string; postingCompany: string; values: PeopleValues }) {
+  const [mode, setMode] = useState<EmployerMode>(values.employerMode);
+  const [dirty, setDirty] = useState(false);
+  const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof saveApplicationPeople>>, formData: FormData) => {
+    const result = await saveApplicationPeople(prev, formData);
+    if (result.ok) {
+      toast.success("Saved who's involved");
+      setDirty(false);
+    } else if (result.error) toast.error(result.error);
+    return result;
+  }, {});
+  const err = state.fieldErrors ?? {};
+  const error = (name: string) => err[name] && <p className="text-xs text-destructive">{err[name]}</p>;
+
+  return (
+    <form action={action} onChange={() => setDirty(true)} className="space-y-5" aria-label="Who's involved">
+      <input type="hidden" name="applicationId" value={applicationId} />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="space-y-1.5">
+          <Label htmlFor="channel">How you applied</Label>
+          <select id="channel" name="channel" defaultValue={values.channel} className={selectClass}>
+            <option value="">Not recorded</option>
+            {APPLICATION_CHANNELS.map((c) => (
+              <option key={c} value={c}>
+                {APPLICATION_CHANNEL_LABELS[c]}
+              </option>
+            ))}
+          </select>
+          {error("channel")}
+        </div>
+        <div className="space-y-1.5">
+          <Label htmlFor="agencyName">Recruiting agency</Label>
+          <Input id="agencyName" name="agencyName" defaultValue={values.agencyName} maxLength={200} placeholder="None" aria-invalid={Boolean(err.agencyName)} className={fieldClass} />
+          {error("agencyName")}
+        </div>
+      </div>
+
+      <fieldset className="space-y-2">
+        <legend className="text-sm font-medium">Employer</legend>
+        <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          {(
+            [
+              ["posting", `${postingCompany} (from the posting)`],
+              ["named", "Another company"],
+              ["undisclosed", "Not disclosed"],
+            ] as const
+          ).map(([value, label]) => (
+            <label key={value} className="inline-flex items-center gap-2">
+              <input type="radio" name="employerMode" value={value} checked={mode === value} onChange={() => setMode(value)} className="accent-brand" />
+              {label}
+            </label>
+          ))}
+        </div>
+        {mode === "named" && (
+          <div className="max-w-sm space-y-1.5">
+            <Label htmlFor="employerName" className="sr-only">
+              Employer name
+            </Label>
+            <Input id="employerName" name="employerName" defaultValue={values.employerName} maxLength={200} placeholder="The company you'd work for" aria-invalid={Boolean(err.employerName)} className={fieldClass} />
+            {error("employerName")}
+          </div>
+        )}
+        {mode === "undisclosed" && <p className="text-xs text-muted-foreground">The agency hasn&rsquo;t named its client. No employer is recorded until you know it.</p>}
+      </fieldset>
+
+      <fieldset className="space-y-2">
+        <legend className="sr-only">Recruiter</legend>
+        <div className="grid gap-4 sm:grid-cols-3">
+          <div className="space-y-1.5">
+            <Label htmlFor="recruiterName">Recruiter name</Label>
+            <Input id="recruiterName" name="recruiterName" defaultValue={values.recruiterName} maxLength={200} aria-invalid={Boolean(err.recruiterName)} className={fieldClass} />
+            {error("recruiterName")}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="recruiterEmail">Recruiter email</Label>
+            <Input id="recruiterEmail" name="recruiterEmail" type="email" defaultValue={values.recruiterEmail} maxLength={320} aria-invalid={Boolean(err.recruiterEmail)} className={fieldClass} />
+            {error("recruiterEmail")}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="recruiterLinkedin">Recruiter LinkedIn</Label>
+            <Input id="recruiterLinkedin" name="recruiterLinkedin" type="url" defaultValue={values.recruiterLinkedin} maxLength={500} placeholder="https://" aria-invalid={Boolean(err.recruiterLinkedin)} className={fieldClass} />
+            {error("recruiterLinkedin")}
+          </div>
+        </div>
+        <p className="text-xs text-muted-foreground">Saved as a contact. Clearing the name unlinks the recruiter and keeps the contact.</p>
+      </fieldset>
+
+      <div className="flex items-center gap-3">
+        <Button type="submit" disabled={pending} variant="outline">
+          {pending ? "Saving…" : "Save who's involved"}
+        </Button>
+        {dirty && !pending && <span className="text-xs text-muted-foreground">Unsaved changes</span>}
+      </div>
+    </form>
   );
 }

@@ -218,3 +218,152 @@ export function appliedAtOnStatusChange(
   if (currentAppliedAt) return null;
   return target.system_key === "applied" ? todayAsDay(timeZone, now) : null;
 }
+
+// --- start stage --------------------------------------------------------------
+
+/**
+ * Where a new application starts when you don't pick: Interested, or the
+ * first open stage if Interested was removed or renamed away.
+ */
+export function startStatus<T extends StatusLike>(statuses: T[]): T | undefined {
+  const ordered = sortStatuses(statuses);
+  return ordered.find((s) => s.system_key === "interested") ?? ordered.find((s) => !s.is_closed) ?? ordered[0];
+}
+
+// --- follow-ups ---------------------------------------------------------------
+
+export const FOLLOW_UP_DEFAULT_DAYS = 7;
+export const FOLLOW_UP_MAX_DAYS = 60;
+/** Reminders land at this local hour, so they show up at the start of a working day. */
+export const FOLLOW_UP_HOUR = 9;
+
+export const followUpSettingsSchema = z.object({
+  /** Days after applying to follow up. 0 turns automatic follow-ups off. */
+  afterApplyDays: z.coerce.number().int("Whole days only").min(0).max(FOLLOW_UP_MAX_DAYS, `At most ${FOLLOW_UP_MAX_DAYS} days`),
+});
+export type FollowUpSettings = z.infer<typeof followUpSettingsSchema>;
+
+/** Reads profiles.follow_up_settings; anything missing or invalid falls back to the default. */
+export function parseFollowUpSettings(raw: unknown): FollowUpSettings {
+  const days = (raw as { afterApplyDays?: unknown } | null)?.afterApplyDays;
+  const parsed = followUpSettingsSchema.safeParse({ afterApplyDays: days ?? FOLLOW_UP_DEFAULT_DAYS });
+  return parsed.success ? parsed.data : { afterApplyDays: FOLLOW_UP_DEFAULT_DAYS };
+}
+
+/** The UTC instant of a wall-clock time on a calendar day in a time zone. */
+export function zonedTimeToUtc(day: string, hour: number, timeZone: string | null | undefined): Date {
+  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
+  const guess = Date.UTC(y, m - 1, d, hour);
+  let offset = 0;
+  try {
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: timeZone ?? "UTC",
+        hourCycle: "h23",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit",
+      })
+        .formatToParts(new Date(guess))
+        .map((p) => [p.type, p.value]),
+    );
+    const asLocal = Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second);
+    offset = asLocal - guess;
+  } catch {
+    offset = 0; // unknown time zone name: treat as UTC
+  }
+  return new Date(guess - offset);
+}
+
+/** Adds whole calendar days to a YYYY-MM-DD (or ISO) day. */
+export function addDays(day: string, days: number): string {
+  const [y, m, d] = day.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d + days)).toISOString().slice(0, 10);
+}
+
+/**
+ * When to follow up on an application: N days after the day you applied, at
+ * 9:00 in your time zone. Null when automatic follow-ups are off.
+ */
+export function followUpDueAt(appliedDay: string, settings: FollowUpSettings, timeZone: string | null | undefined): string | null {
+  if (settings.afterApplyDays <= 0) return null;
+  return zonedTimeToUtc(addDays(appliedDay, settings.afterApplyDays), FOLLOW_UP_HOUR, timeZone).toISOString();
+}
+
+export type FollowUpPlan =
+  | { kind: "schedule"; dueAt: string }
+  | { kind: "dismiss" }
+  | { kind: "none" };
+
+/**
+ * What a move to a status means for follow-ups:
+ *  - into Applied, with no pending follow-up: schedule one;
+ *  - into a closed status (Rejected, Withdrawn, Archived...): dismiss the
+ *    pending ones, there is nobody left to chase;
+ *  - anything else: leave them alone.
+ */
+export function followUpPlanForMove(input: {
+  target: Pick<StatusLike, "system_key" | "is_closed">;
+  appliedDay: string | null;
+  hasPendingFollowUp: boolean;
+  settings: FollowUpSettings;
+  timeZone: string | null | undefined;
+}): FollowUpPlan {
+  const { target, appliedDay, hasPendingFollowUp, settings, timeZone } = input;
+  if (target.is_closed) return hasPendingFollowUp ? { kind: "dismiss" } : { kind: "none" };
+  if (target.system_key !== "applied" || hasPendingFollowUp || !appliedDay) return { kind: "none" };
+  const dueAt = followUpDueAt(appliedDay, settings, timeZone);
+  return dueAt ? { kind: "schedule", dueAt } : { kind: "none" };
+}
+
+export type FollowUpBucket = "overdue" | "today" | "upcoming";
+
+/** Sorts a due date into overdue / today / upcoming, by calendar day in the user's time zone. */
+export function followUpBucket(dueAt: string, now: Date, timeZone: string | null | undefined): FollowUpBucket {
+  const today = todayAsDay(timeZone, now).slice(0, 10);
+  const dueDay = todayAsDay(timeZone, new Date(dueAt)).slice(0, 10);
+  return dueDay < today ? "overdue" : dueDay === today ? "today" : "upcoming";
+}
+
+// --- who's involved -----------------------------------------------------------
+
+export const APPLICATION_CHANNELS = ["direct", "agency", "referral", "platform", "other"] as const;
+export type ApplicationChannel = (typeof APPLICATION_CHANNELS)[number];
+export const APPLICATION_CHANNEL_LABELS: Record<ApplicationChannel, string> = {
+  direct: "Directly with the employer",
+  agency: "Through a recruiting agency",
+  referral: "Referral",
+  platform: "Job platform (e.g. LinkedIn Easy Apply)",
+  other: "Other",
+};
+
+export const EMPLOYER_MODES = ["posting", "named", "undisclosed"] as const;
+export type EmployerMode = (typeof EMPLOYER_MODES)[number];
+
+export const applicationPeopleSchema = z
+  .object({
+    applicationId: z.uuid(),
+    channel: z.preprocess(blank, z.enum(APPLICATION_CHANNELS).nullable()),
+    employerMode: z.enum(EMPLOYER_MODES),
+    employerName: optionalText(200),
+    agencyName: optionalText(200),
+    recruiterName: optionalText(200),
+    recruiterEmail: z.preprocess(blank, z.email("Enter a valid email").max(320).nullable()),
+    recruiterLinkedin: z.preprocess(
+      blank,
+      z
+        .url("Enter a full link, starting with https://")
+        .max(500)
+        .refine((u) => /^https?:\/\//i.test(u), "Enter a full link, starting with https://")
+        .nullable(),
+    ),
+  })
+  .superRefine((v, ctx) => {
+    if (v.employerMode === "named" && !v.employerName) ctx.addIssue({ code: "custom", path: ["employerName"], message: "Name the employer" });
+    if (!v.recruiterName && (v.recruiterEmail || v.recruiterLinkedin))
+      ctx.addIssue({ code: "custom", path: ["recruiterName"], message: "Name the recruiter" });
+  });
+export type ApplicationPeopleInput = z.infer<typeof applicationPeopleSchema>;

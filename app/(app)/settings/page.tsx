@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { PageBody, PageHeader } from "@/components/page";
 import { EligibilityForm } from "@/components/settings/eligibility-form";
 import { MatchSettingsForm } from "@/components/settings/match-settings-form";
+import { FollowUpForm } from "@/components/settings/follow-up-form";
 import { PipelineEditor } from "@/components/settings/pipeline-editor";
 import { ProfileForm } from "@/components/settings/profile-form";
 import { TechStackEditor } from "@/components/settings/tech-stack-editor";
@@ -10,6 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { listStatuses, statusUsage } from "@/lib/applications/queries";
 import { requireOnboardedUser } from "@/lib/auth";
 import { parseMatchSettings } from "@/lib/matching/classify";
+import { parseFollowUpSettings } from "@/lib/applications/schema";
 import { ELIGIBILITY_RULE_VERSION } from "@/lib/eligibility/classify";
 import { RULE_VERSION } from "@/lib/matching/dictionary";
 import { loadStack } from "@/lib/profile";
@@ -67,6 +69,9 @@ async function SettingsContent() {
           The stages on your Applications board. Rename or reorder any of them, add your own, and mark which ones count as closed. Changes save as you make them.
         </p>
         <PipelineEditor statuses={statuses.map((s) => ({ ...s, inUse: usage[s.id] ?? 0 }))} />
+        <div className="pt-4">
+          <FollowUpForm afterApplyDays={parseFollowUpSettings(profile.follow_up_settings).afterApplyDays} />
+        </div>
       </section>
 
       <section id="integrations" className="scroll-mt-20 space-y-3">

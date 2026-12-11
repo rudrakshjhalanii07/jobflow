@@ -10,6 +10,7 @@ import { activeFilterCount, JOB_SORT_LABELS, JOB_SORTS, jobStateParams, parseJob
 import { jobFilterOptions, listJobs } from "@/lib/jobs/queries";
 import { listHref } from "@/lib/list-params";
 import { cn } from "@/lib/utils";
+import { StartApplications } from "@/components/applications/start-application";
 import { JobFiltersForm } from "./job-filters";
 import { JobList } from "./job-list";
 import { JobTable } from "./job-table";
@@ -65,12 +66,15 @@ export async function JobResults({
   basePath,
   force,
   discover,
+  startable,
 }: {
   searchParams: Promise<Params>;
   basePath: string;
   force?: Partial<JobFilters>;
   /** Discover's default view: relevant jobs open to you, plus your own submissions. */
   discover?: boolean;
+  /** Offer "Start application" on jobs not yet in the pipeline (Shortlisted). */
+  startable?: boolean;
 }) {
   const { supabase, user, profile } = await requireOnboardedUser();
   const parsed = parseJobListState(await searchParams);
@@ -86,6 +90,7 @@ export async function JobResults({
   for (const key of Object.keys(force ?? {})) delete params[key];
   const keep = { sort: params.sort, view: params.view, per: params.per, show: params.show };
   const filtered = activeFilterCount(state.filters, force) > 0;
+  const notStarted = startable ? jobs.filter((j) => (Array.isArray(j.applications) ? j.applications.length === 0 : !j.applications)).map((j) => j.id) : [];
 
   return (
     <div className="space-y-6">
@@ -107,6 +112,15 @@ export async function JobResults({
           </Link>
           .
         </p>
+      )}
+
+      {startable && notStarted.length > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-md bg-brand-wash px-4 py-3 text-sm text-brand-ink">
+          <p>
+            {notStarted.length} jobs on this page aren&rsquo;t in your pipeline yet. Starting one adds it to Interested; nothing is sent.
+          </p>
+          <StartApplications jobIds={notStarted} label={`Start all ${notStarted.length}`} />
+        </div>
       )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -132,7 +146,7 @@ export async function JobResults({
           {state.view === "table" ? (
             <JobTable jobs={jobs} sort={state.sort} basePath={basePath} params={params} homeCountry={profile?.residence_country} />
           ) : (
-            <JobList jobs={jobs} homeCountry={profile?.residence_country} />
+            <JobList jobs={jobs} homeCountry={profile?.residence_country} startable={startable} />
           )}
           <Pagination basePath={basePath} params={params} page={page} />
         </>

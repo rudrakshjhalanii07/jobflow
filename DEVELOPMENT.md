@@ -293,12 +293,14 @@ Discover's default view (`discoverGate` in `lib/jobs/filters.ts`, unit-tested):
 
 ### Applications pipeline (M2)
 
-- **Created only on purpose.** The single path is `createApplication`, a form
-  submit on a job's page. Collecting, matching or shortlisting never creates
+- **Created only on purpose.** Two explicit paths: `createApplication` (the
+  form on a job's page) and `startApplications` (the Start buttons on
+  Shortlisted). Collecting, matching or shortlisting never creates
   one; a browser test checks this. One application per job (unique `job_id`).
 - **Statuses are data.** `application_statuses` holds each user's pipeline:
-  eight defaults (Preparing, Applied, Outreach sent, Interview, Offer,
-  Rejected, Withdrawn, Archived; `system_key` set) seeded by
+  eleven defaults since Phase 5A-1 (Interested, Preparing, Ready for review,
+  Applied, Assessment, Outreach sent, Interview, Offer, Rejected, Withdrawn,
+  Archived; `system_key` set) seeded by
   `handle_new_user()`, plus any custom ones. Defaults can be renamed, reordered
   and marked closed, never deleted (RLS). A status in use cannot be deleted
   (FK). `is_closed` splits "in progress" from "closed" on the board and in
@@ -1144,6 +1146,74 @@ roles land in Irrelevant).
 ### Milestone 4: Companies, contacts, outreach, follow-ups
 ### Milestone 5: Analytics, polish, deployment
 
+### Phase 5A-1: application tracker and follow-ups ✅ (2026-12-12)
+
+Phase 5 grows JobFlow from discovery into application management. 5A-1 is the
+tracker and follow-up foundation; 5A-2 (duplicate and agency detection) and
+5A-3 (experience library, resumes, grounded materials) come next. Nothing in
+this phase submits, sends or merges anything.
+
+- **Stages.** Three new fixed stages: Interested (where a new application
+  starts), Ready for review (the gate later automation must stop at before
+  anything is submitted) and Assessment. Full pipeline: Interested, Preparing,
+  Ready for review, Applied, Assessment, Outreach sent, Interview, Offer,
+  Rejected, Withdrawn, Archived. Existing users got the three next to the
+  stages they belong with; nothing existing moved.
+- **Start from the shortlist.** Shortlisted shows "Start application" on each
+  job not yet in the pipeline, plus "Start all" for the page
+  (`startApplications`). Still never automatic: shortlisting alone creates
+  nothing. The job page's form now defaults to Interested.
+- **Automatic follow-ups.** Moving an application into Applied with no pending
+  follow-up adds one N days after the applied day, at 9:00 in your time zone
+  (Settings → Application pipeline; default 7, 0 = off; stored in
+  `profiles.follow_up_settings.afterApplyDays`). Moving into a closed stage
+  dismisses pending follow-ups (status `dismissed`, kept as history).
+  Interviews are never touched. Both are logged
+  (`application.follow_up_scheduled`, `application.follow_ups_dismissed`).
+  Pure rules in `lib/applications/schema.ts` (`followUpPlanForMove`,
+  `followUpDueAt`, `followUpBucket`).
+- **Follow-ups page and Overview.** `/follow-ups` lists pending interviews and
+  follow-ups across applications, grouped Overdue / Today / Upcoming by your
+  calendar day, with Done. Overview's "Follow-ups due" shows the same data.
+- **Who's involved.** Each application records how you applied (`channel`:
+  direct, agency, referral, platform, other), the employer (from the posting,
+  another named company, or not disclosed), the recruiting agency and the
+  recruiter (a contact). Employer, agency and the job's discovery source
+  (`jobs.source`) stay separate. The database refuses an undisclosed employer
+  that still has an employer company, and an agency that is also the employer.
+  Clearing the recruiter unlinks the contact and keeps it.
+
+Schema change `20261212120000_application_crm.sql` (applied 2026-12-12 with
+the owner's approval):
+
+- Adds system keys `interested`, `ready_for_review`, `assessment`; new seed
+  for new users (11 stages, 10…110); inserts the three for existing users
+  (positions relative to their Preparing and Interview; skipped where a custom
+  status already has the name).
+- `applications`: `agency_company_id`, `employer_disclosed` (default true),
+  `recruiter_contact_id`, `channel`; composite owner FKs to `companies` and
+  `contacts` (new `(id, user_id)` unique keys) that clear only their own
+  column on delete; two CHECKs; three indexes.
+- Additive: deletes nothing, changes no existing row, no policy changes.
+- Verified before applying on PGlite (37 checks): the replayed schema's
+  fingerprints equal live's; every existing row unchanged; policies, triggers
+  and grants unchanged; stages placed right for default, reordered and
+  custom-name pipelines; a new user gets 11; under RLS a user can't link
+  another user's company, store an undisclosed employer, make the agency the
+  employer, use an unknown channel, or create or delete fixed stages; a
+  failure late in the file rolls back completely; the undo restores schema and
+  data exactly. Harness and undo:
+  `~/Backups/jobflow/2026-12-12-application-crm/`.
+- Checked on live after applying: checksums of applications (new columns
+  aside), existing statuses, companies, jobs, profiles and activity unchanged;
+  15 new stages (3 × 5 users); 68 policies.
+
+Tests: 292 unit tests (29 new in `lib/applications/crm.test.ts`); browser
+tests in `e2e/crm.spec.ts` (start from the shortlist, follow-up scheduled /
+shown / dismissed / off, agency + undisclosed client + recruiter). 15 of 16
+browser tests pass; the eligibility test fails on a pre-existing form bug
+(see Known limits).
+
 ## Known limits
 
 - "Today" and "this week" counts use the server clock (UTC on Vercel), not
@@ -1162,6 +1232,13 @@ roles land in Irrelevant).
   apply link is a careers page closes only if the post is deleted or marked
   filled. Jobs you add yourself and jobs on dormant boards are never marked
   closed.
+- Settings → Where you can work: after a save that fails validation, the
+  radio choices fall back to the saved values (uncontrolled inputs reset by
+  the form action), so a second save can fail with "Choose one". The
+  eligibility browser test hits this. Not fixed yet.
+- With 11 stages the board scrolls sideways at laptop widths; drag works
+  between visible columns (the browser scrolls while dragging near an edge),
+  and every card also has a "Move to" select.
 - LinkedIn: only links and titles from alert emails or pasted URLs. JobFlow
   will not fetch LinkedIn pages (their terms and robots.txt forbid it); paste
   the description yourself.

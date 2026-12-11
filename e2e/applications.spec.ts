@@ -100,15 +100,17 @@ test("board drag and drop and the table stay in sync", async ({ page }) => {
   await page.goto("/applications");
 
   const applied = page.locator("[data-status-column='Applied']");
-  const interview = page.locator("[data-status-column='Interview']");
+  // The next column: with 11 stages, columns further apart don't fit on one screen.
+  const assessment = page.locator("[data-status-column='Assessment']");
   const card = applied.getByRole("listitem").filter({ hasText: "Pipeline Engineer" });
   await expect(card).toBeVisible();
   await expect(card).toContainText("Interview Jan 20, 2030");
 
-  await card.dragTo(interview);
-  await expect(page.getByText("Moved to Interview").filter({ visible: true })).toBeVisible();
+  await assessment.scrollIntoViewIfNeeded(); // scroll first: a scroll mid-drag loses the drop
+  await card.dragTo(assessment);
+  await expect(page.getByText("Moved to Assessment").filter({ visible: true })).toBeVisible();
   await page.reload();
-  await expect(page.locator("[data-status-column='Interview']").getByText("Pipeline Engineer").filter({ visible: true })).toBeVisible();
+  await expect(page.locator("[data-status-column='Assessment']").getByText("Pipeline Engineer").filter({ visible: true })).toBeVisible();
 
   // Keyboard/touch alternative on the card.
   await page.getByLabel("Move Pipeline Engineer at Lifecycle Co").filter({ visible: true }).selectOption({ label: "Offer" });
@@ -140,8 +142,8 @@ test("board drag and drop and the table stay in sync", async ({ page }) => {
   await page.goto("/applications?view=table");
   await page.getByRole("link", { name: "Pipeline Engineer" }).click();
   const history = page.getByRole("list", { name: "Status history" });
-  await expect(history).toContainText("Applied → Interview");
-  await expect(history).toContainText("Interview → Offer");
+  await expect(history).toContainText("Applied → Assessment");
+  await expect(history).toContainText("Assessment → Offer");
   await expect(history).toContainText("Offer → Interview");
   expect(errors).toEqual([]);
 });
@@ -155,7 +157,7 @@ test("custom statuses persist across sessions and drive the board", async ({ pag
   await page.getByLabel("New status").filter({ visible: true }).fill("Take-home task");
   await page.getByRole("button", { name: "Add status" }).click();
   await expect(page.getByText("Added “Take-home task”").filter({ visible: true })).toBeVisible();
-  await expect(editor.getByRole("textbox").nth(5)).toHaveValue("Take-home task"); // after Offer, before closed ones
+  await expect(editor.getByRole("textbox").nth(8)).toHaveValue("Take-home task"); // after Offer, before closed ones
 
   // Duplicate names are refused, case-insensitively.
   await page.getByLabel("New status").filter({ visible: true }).fill("take-home TASK");
@@ -163,7 +165,7 @@ test("custom statuses persist across sessions and drive the board", async ({ pag
   await expect(page.getByText("You already have a status called").filter({ visible: true })).toBeVisible();
 
   // Rename a default and reorder.
-  const offer = editor.getByRole("textbox", { name: "Name of status 5" });
+  const offer = editor.getByRole("textbox", { name: "Name of status 8" });
   await offer.fill("Offer received");
   await offer.press("Enter");
   await expect(page.getByText("Renamed to “Offer received”").filter({ visible: true })).toBeVisible();
@@ -176,8 +178,8 @@ test("custom statuses persist across sessions and drive the board", async ({ pag
   await context.clearCookies();
   await signIn(page, userA());
   await page.goto("/settings#pipeline");
-  await expect(editor.getByRole("textbox", { name: "Name of status 5" })).toHaveValue("Take-home task");
-  await expect(editor.getByRole("textbox", { name: "Name of status 6" })).toHaveValue("Offer received");
+  await expect(editor.getByRole("textbox", { name: "Name of status 8" })).toHaveValue("Take-home task");
+  await expect(editor.getByRole("textbox", { name: "Name of status 9" })).toHaveValue("Offer received");
 
   // The board shows it as a column; moving an application into it blocks deletion.
   await page.goto("/applications");
