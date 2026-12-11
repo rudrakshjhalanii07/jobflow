@@ -74,14 +74,48 @@ export const GERMAN_OTHER_TITLE =
 /** Titles that name no particular role: multi-role posts, "join us". */
 const GENERIC_TITLE = /\b(open roles?|multiple roles|various roles|several roles|roles|positions|we'?re hiring|hiring|join (us|the team))\b/i;
 
-export type TitleKind = "engineering" | "other" | "generic" | "unknown";
+/**
+ * Product management titles. Checked before engineering, so "Product
+ * Manager, Engineering Platform" is a product role; "Product Engineer",
+ * "Product Designer" and "Product Marketing Manager" are not matched here.
+ */
+export const PRODUCT_TITLE =
+  /\b(?:(?:senior|sr\.?|junior|jr\.?|associate|lead|principal|staff|group|founding|technical|growth|platform|ai|data)\s+)*(?:product\s+(?:manager|owner|lead|director)|head\s+of\s+product|(?:vp|vice\s+president|director),?\s+(?:of\s+)?product(?!\s+(?:design|marketing|engineering))|chief\s+product\s+officer)\b/i;
+
+export type TitleKind = "engineering" | "product" | "other" | "generic" | "unknown";
 export function titleKind(title: string): TitleKind {
   if (!title.trim()) return "generic";
+  if (PRODUCT_TITLE.test(title)) return "product";
   if (ENGINEERING_TITLE.test(title) || GERMAN_ENGINEERING_TITLE.test(title)) return "engineering";
   if (OTHER_ROLE_TITLE.test(title) || GERMAN_OTHER_TITLE.test(title)) return "other";
   if (GENERIC_TITLE.test(title)) return "generic";
   return "unknown";
 }
+
+/** Kinds of role the owner can target. Engineering is judged by the stack, product by the title. */
+export const ROLE_FAMILIES = ["engineering", "product"] as const;
+export type RoleFamily = (typeof ROLE_FAMILIES)[number];
+
+/**
+ * Which role families the owner's target roles (Settings > Profile) ask
+ * for. Each entry is read as a title. Entries that aren't roles
+ * ("Contract / freelance", "Early-stage startup") are ignored. No family at
+ * all means engineering, which is what JobFlow did before target roles
+ * counted. Pure.
+ */
+export function roleFamilies(targetRoles: readonly string[] | null | undefined): RoleFamily[] {
+  const out = new Set<RoleFamily>();
+  for (const role of targetRoles ?? []) {
+    const kind = titleKind(role);
+    if (kind === "product" || kind === "engineering") out.add(kind);
+  }
+  if (out.size === 0) out.add("engineering");
+  return ROLE_FAMILIES.filter((f) => out.has(f));
+}
+
+/** What makes a product role a strong fit for a founder and engineer: early stage, technical, building from scratch. */
+const FOUNDER_FIT =
+  /\b(founding|founder(?:'s)? (?:office|mindset|experience)|0\s*(?:→|->|to)\s*1|zero[\s-]to[\s-]one|early[\s-]stage|seed[\s-]stage|technical product|technical pm|developer (?:platform|tools|experience)|api platform)\b/i;
 
 /**
  * The dictionary used for one profile: built-in technologies, plus the
@@ -118,6 +152,7 @@ export function classify(
   detected: DetectedTech[],
   profile: ProfileTech[],
   settings: MatchSettings = DEFAULT_MATCH_SETTINGS,
+  families: readonly RoleFamily[] = ["engineering"],
 ): MatchResult {
   const category = new Map(profile.map((p) => [p.slug, p.category]));
   const labels = new Map(profile.map((p) => [p.slug, techLabel(p.slug, p.customLabel)]));
@@ -176,7 +211,33 @@ export function classify(
   }
 
   const kind = titleKind(input.title);
-  if (kind === "other" && relevance !== "irrelevant") {
+  const title = input.title.trim().slice(0, 80);
+
+  // A product role the owner targets: the title decides, not the stack (a PM
+  // posting names technologies for other reasons, and an alert has no text).
+  if (kind === "product" && families.includes("product")) {
+    const fit = FOUNDER_FIT.exec(`${input.title}\n${input.description ?? ""}`)?.[0];
+    const productReasons = [`Product role, one of your target roles: "${title}"`];
+    if (fit) productReasons.push(`Early-stage or technical: "${fit}"`);
+    if (matchedCore.length) productReasons.push(`Mentions your core stack: ${names(matchedCore)}`);
+    return {
+      relevance: fit || matchedCore.length ? "highly_relevant" : "relevant",
+      technologies: detected,
+      matchedCore,
+      matchedSecondary,
+      matchedLearning,
+      excludedHits,
+      missing,
+      reasons: productReasons,
+    };
+  }
+  if (kind === "product" && relevance !== "irrelevant") {
+    relevance = "irrelevant";
+    reasons.unshift(`Product role, not one of your target roles: "${title}"`);
+  } else if (kind === "engineering" && !families.includes("engineering") && relevance !== "irrelevant") {
+    relevance = "irrelevant";
+    reasons.unshift(`Engineering role, not one of your target roles: "${title}"`);
+  } else if (kind === "other" && relevance !== "irrelevant") {
     relevance = "irrelevant";
     reasons.unshift(`Not an engineering role: "${input.title.trim().slice(0, 80)}"`);
   } else if (kind === "unknown" && (relevance === "highly_relevant" || relevance === "relevant")) {
@@ -203,7 +264,8 @@ export function matchJob(
   input: { title: string; description?: string | null },
   profile: ProfileTech[],
   settings: MatchSettings = DEFAULT_MATCH_SETTINGS,
+  families: readonly RoleFamily[] = ["engineering"],
 ): MatchResult {
   const detected = detectTechnologies(input, buildDictionary(profile));
-  return classify(input, detected, profile, settings);
+  return classify(input, detected, profile, settings, families);
 }

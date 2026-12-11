@@ -82,8 +82,9 @@ export async function processLinkedInAlerts(db: Db, userId: string, emails: Aler
       });
       if (screening.keep) kept.push(normalized);
       else screenedOut.push({ job: normalized, screening });
-      // A company hiring engineers may have more roles on its own board.
-      if (titleKind(job.title) === "engineering") {
+      // A company hiring for a role the owner targets may have more on its own board.
+      const kind = titleKind(job.title);
+      if ((kind === "engineering" || kind === "product") && matcher.families.includes(kind)) {
         leads.push({
           name: job.company,
           ats: [],

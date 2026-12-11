@@ -887,6 +887,38 @@ turned out to be an adapter bug, fixed below.
   log, and shows the reason on the Sources page. No migration.
 - Tests: 9 new, 251 in total.
 
+#### Target roles count: product manager roles (2026-12-12)
+
+Until now relevance assumed engineering roles only: the title gate marked
+product, design, sales and other roles irrelevant whatever the stack, and the
+Target roles in Settings were saved but never read. The owner also wants
+product manager roles.
+
+- **Role families** (`roleFamilies`, `lib/matching/classify.ts`): each target
+  role is read as a title: engineering or product. Entries that aren't roles
+  ("Contract / freelance", "Early-stage startup") are ignored; no family at
+  all means engineering, the old behaviour. Settings offers "Product manager".
+- **Product titles** (`PRODUCT_TITLE`) are their own kind, checked before
+  engineering ("Product Manager, Engineering Platform" is product). Product
+  Engineer stays engineering; Product Designer and Product Marketing stay
+  other roles. Bare abbreviations (APM, GPM, CPO) are not matched.
+- **Scoring**: a targeted product role is judged by its title, not the stack
+  (a PM posting names technologies for other reasons; an alert has no text):
+  Relevant, or Highly relevant with a founder-fit signal (founding, 0→1,
+  early-stage, technical PM, developer platform) or a mention of the core
+  stack. Untargeted kinds stay irrelevant; engineering is unchanged.
+- **Wired in**: the matcher loads the families (`Matcher.families`); the
+  discovery screen key includes them, so postings screened out before are
+  re-screened when a board is next collected; LinkedIn alert leads come from
+  any targeted kind; saving the profile re-matches every job when the
+  families change. `RULE_VERSION` 4.
+- **Checked on the owner's data (read-only)**: 230 stored jobs, 0 relevance
+  changes with or without product targeted (no PM role was ever stored).
+  Screened-out postings: 57 product titles, 33 open to the owner. Board ones
+  return when their board is collected; ones from LinkedIn alerts are not
+  re-sent, so they stay screened out unless re-screened by hand.
+- Tests: 4 new, 263 in total. No migration.
+
 #### Phase 4: LinkedIn job alerts via Gmail (2026-12-11; built)
 
 LinkedIn alerts bring companies HN doesn't (European, larger, India-based),

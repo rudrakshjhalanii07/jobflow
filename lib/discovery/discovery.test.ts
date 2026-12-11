@@ -302,6 +302,7 @@ const dictionary = buildDictionary(TECH);
 const MATCHER: Matcher = {
   profile: TECH,
   settings: DEFAULT_MATCH_SETTINGS,
+  families: ["engineering"],
   dictionary,
   match: (job) => classify(job, detectTechnologies(job, dictionary), TECH, DEFAULT_MATCH_SETTINGS),
 };

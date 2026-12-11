@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { TECHNOLOGIES } from "./dictionary";
 import { detectTechnologies } from "./extract";
-import { buildDictionary, classify, matchJob, type ProfileTech } from "./classify";
+import { buildDictionary, classify, DEFAULT_MATCH_SETTINGS, matchJob, roleFamilies, titleKind, type ProfileTech } from "./classify";
 
 const detect = (title: string, description = "") =>
   detectTechnologies({ title, description }, TECHNOLOGIES).map((d) => d.slug).sort();
@@ -134,7 +134,7 @@ describe("classification", () => {
     for (const title of ["Enterprise Account Executive", "Sales Development Representative", "VP of Product", "Data Analyst - Investments", "Lead, Technology Strategy & Execution", "Founding Customer Success Manager"]) {
       const r = matchJob({ title, description: text }, PROFILE);
       expect(r.relevance, title).toBe("irrelevant");
-      expect(r.reasons[0]).toMatch(/Not an engineering role/);
+      expect(r.reasons[0]).toMatch(/Not an engineering role|not one of your target roles/);
     }
   });
 
@@ -202,5 +202,48 @@ describe("custom technologies", () => {
       "htmx",
       "react",
     ]);
+  });
+});
+
+describe("target roles (rules v4)", () => {
+  const OWNER_ROLES = ["Full-stack engineer", "Backend engineer", "Product engineer", "Founding engineer", "Contract / freelance", "Early-stage startup"];
+
+  it("reads role families from target roles", () => {
+    expect(roleFamilies(OWNER_ROLES)).toEqual(["engineering"]);
+    expect(roleFamilies([...OWNER_ROLES, "Product manager"])).toEqual(["engineering", "product"]);
+    expect(roleFamilies(["Product manager"])).toEqual(["product"]);
+    // Nothing that names a role: engineering, as before target roles counted.
+    expect(roleFamilies([])).toEqual(["engineering"]);
+    expect(roleFamilies(["Contract / freelance"])).toEqual(["engineering"]);
+  });
+
+  it("tells product management from product engineering, design and marketing", () => {
+    for (const t of ["Product Manager", "Senior Product Manager", "Group Product Manager", "Associate Product Manager", "Product Owner - Website", "Head of Product", "VP of Product", "Founding Product Manager", "Product Manager, Engineering Platform", "Technical Product Manager"]) {
+      expect(titleKind(t), t).toBe("product");
+    }
+    expect(titleKind("Product Engineer")).toBe("engineering");
+    expect(titleKind("Product Designer")).toBe("other");
+    expect(titleKind("Product Marketing Manager")).toBe("other");
+    expect(titleKind("VP, Product Design")).toBe("other");
+    expect(titleKind("APM Engineer")).toBe("engineering");
+  });
+
+  it("judges a targeted product role by its title, not the stack, even with no description", () => {
+    const both = ["engineering", "product"] as const;
+    const alert = matchJob({ title: "Product Manager", description: null }, PROFILE, DEFAULT_MATCH_SETTINGS, both);
+    expect(alert.relevance).toBe("relevant");
+    expect(alert.reasons[0]).toMatch(/one of your target roles/);
+    const founding = matchJob({ title: "Founding Product Manager", description: `Own the product 0 to 1.${LONG}` }, PROFILE, DEFAULT_MATCH_SETTINGS, both);
+    expect(founding.relevance).toBe("highly_relevant");
+    const technical = matchJob({ title: "Product Manager", description: `Our platform is built on React and Node.js.${LONG}` }, PROFILE, DEFAULT_MATCH_SETTINGS, both);
+    expect(technical.relevance).toBe("highly_relevant");
+  });
+
+  it("keeps untargeted kinds irrelevant, and engineering unchanged", () => {
+    const text = `React, Node.js and PostgreSQL.${LONG}`;
+    expect(matchJob({ title: "Product Manager", description: text }, PROFILE).relevance).toBe("irrelevant");
+    expect(matchJob({ title: "Account Executive", description: text }, PROFILE, DEFAULT_MATCH_SETTINGS, ["engineering", "product"]).relevance).toBe("irrelevant");
+    expect(matchJob({ title: "Senior Software Engineer", description: text }, PROFILE, DEFAULT_MATCH_SETTINGS, ["product"]).relevance).toBe("irrelevant");
+    expect(matchJob({ title: "Senior Software Engineer", description: text }, PROFILE, DEFAULT_MATCH_SETTINGS, ["engineering", "product"]).relevance).toBe("highly_relevant");
   });
 });

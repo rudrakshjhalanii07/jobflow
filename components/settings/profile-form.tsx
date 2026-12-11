@@ -15,6 +15,7 @@ export const ROLE_OPTIONS = [
   "Backend engineer",
   "Frontend engineer",
   "Mobile engineer",
+  "Product manager",
   "Contract / freelance",
   "Early-stage startup",
 ];
@@ -88,6 +89,10 @@ export function ProfileForm({
         <legend className="mb-4 font-heading text-xl">What you&rsquo;re looking for</legend>
         <div className="space-y-2">
           <p className="text-sm font-medium">Roles</p>
+          <p className="max-w-2xl text-sm text-muted-foreground">
+            Decides which kinds of job count as relevant. Engineering roles are matched against your stack; product
+            manager roles by their title. Roles not chosen here are left out of Discover.
+          </p>
           <div className="grid gap-2 sm:grid-cols-3">
             {ROLE_OPTIONS.map((r) => (
               <Check key={r} name="target_roles" value={r} label={r} checked={profile.target_roles.includes(r)} />

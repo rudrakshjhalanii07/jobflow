@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { EMPLOYMENT_TYPES, RELOCATION, SALARY_PERIODS, TECH_CATEGORIES, WORKPLACE_TYPES } from "@/lib/domain";
 import { countryName, parseCountry } from "@/lib/eligibility/geo";
 import { reclassifyAllJobs } from "@/lib/eligibility/service";
-import { matchSettingsSchema } from "@/lib/matching/classify";
+import { matchSettingsSchema, roleFamilies } from "@/lib/matching/classify";
 import { rematchAllJobs } from "@/lib/matching/service";
 
 export type FormState = { ok?: boolean; error?: string; fieldErrors?: Record<string, string>; message?: string };
@@ -72,11 +72,25 @@ export async function saveProfile(_prev: FormState, formData: FormData): Promise
       fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])),
     };
   }
+  const before = await supabase.from("profiles").select("target_roles").eq("id", user.id).maybeSingle();
   const { error } = await supabase.from("profiles").update(parsed.data).eq("id", user.id);
   if (error) return { error: `Could not save: ${error.message}` };
-  await supabase.from("activity_log").insert({ user_id: user.id, entity_type: "profile", entity_id: user.id, action: "profile.updated" });
+  // Target roles decide which kinds of role are relevant: re-match every job when the families change.
+  const familiesChanged =
+    roleFamilies(before.data?.target_roles).join() !== roleFamilies(parsed.data.target_roles).join();
+  const rematch = familiesChanged ? await rematchAllJobs(supabase, user.id) : null;
+  await supabase.from("activity_log").insert({
+    user_id: user.id,
+    entity_type: "profile",
+    entity_id: user.id,
+    action: "profile.updated",
+    ...(rematch ? { details: { role_families: roleFamilies(parsed.data.target_roles), rematched: rematch.matched, failed: rematch.failed } } : {}),
+  });
   refresh();
-  return { ok: true, message: "Profile saved" };
+  return {
+    ok: true,
+    message: rematch ? `Profile saved. Target roles changed: re-matched ${rematch.matched} job${rematch.matched === 1 ? "" : "s"}.` : "Profile saved",
+  };
 }
 
 const stackSchema = z

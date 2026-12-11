@@ -4,13 +4,15 @@ import { isOneOf, TECH_CATEGORIES } from "@/lib/domain";
 import type { Database } from "@/lib/supabase/database.types";
 import { RULE_VERSION, type TechDefinition } from "./dictionary";
 import { detectTechnologies } from "./extract";
-import { buildDictionary, classify, parseMatchSettings, type MatchResult, type MatchSettings, type ProfileTech } from "./classify";
+import { buildDictionary, classify, parseMatchSettings, roleFamilies, type MatchResult, type MatchSettings, type ProfileTech, type RoleFamily } from "./classify";
 
 type Db = SupabaseClient<Database>;
 
 export type Matcher = {
   profile: ProfileTech[];
   settings: MatchSettings;
+  /** Role families from the owner's target roles (engineering, product). */
+  families: RoleFamily[];
   dictionary: TechDefinition[];
   match(job: { title: string; description: string | null }): MatchResult;
 };
@@ -18,7 +20,7 @@ export type Matcher = {
 export async function loadMatcher(supabase: Db, userId: string): Promise<Matcher> {
   const [{ data: techs, error: techError }, { data: profileRow, error: profileError }] = await Promise.all([
     supabase.from("profile_technologies").select("tech_slug, category, custom_label, custom_aliases").eq("user_id", userId),
-    supabase.from("profiles").select("match_settings").eq("id", userId).maybeSingle(),
+    supabase.from("profiles").select("match_settings, target_roles").eq("id", userId).maybeSingle(),
   ]);
   if (techError) throw new Error(`Could not load technology profile: ${techError.message}`);
   if (profileError) throw new Error(`Could not load match settings: ${profileError.message}`);
@@ -32,12 +34,14 @@ export async function loadMatcher(supabase: Db, userId: string): Promise<Matcher
       customAliases: t.custom_aliases,
     }));
   const settings = parseMatchSettings(profileRow?.match_settings);
+  const families = roleFamilies(profileRow?.target_roles);
   const dictionary = buildDictionary(profile);
   return {
     profile,
     settings,
+    families,
     dictionary,
-    match: (job) => classify(job, detectTechnologies(job, dictionary), profile, settings),
+    match: (job) => classify(job, detectTechnologies(job, dictionary), profile, settings, families),
   };
 }
 

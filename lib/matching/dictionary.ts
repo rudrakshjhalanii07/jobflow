@@ -18,7 +18,10 @@
 //   irrelevant; titles that name no role are at most Review).
 // 3 (2026-12-11): German job titles: "Softwareentwickler" names an
 //   engineering role, "Anlagenmechaniker" / "Vertrieb" another kind of role.
-export const RULE_VERSION = 3;
+// 4 (2026-12-12): target roles count. Product management titles are their
+//   own kind; when the owner targets product roles they are judged by title
+//   (and founder-fit signals), not by the stack.
+export const RULE_VERSION = 4;
 
 export type TechGroup =
   | "language"

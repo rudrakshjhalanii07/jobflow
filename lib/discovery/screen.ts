@@ -39,6 +39,7 @@ export function screenKey(matcher: Matcher, profile: EligibilityProfile): string
     e: ELIGIBILITY_RULE_VERSION,
     tech: [...matcher.profile].map((t) => `${t.category}:${t.slug}:${(t.customAliases ?? []).join(",")}`).sort(),
     settings: matcher.settings,
+    roles: matcher.families,
     where: profile,
   });
   return createHash("sha256").update(payload).digest("hex").slice(0, 16);
