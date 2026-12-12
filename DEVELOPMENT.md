@@ -1210,9 +1210,11 @@ the owner's approval):
 
 Tests: 292 unit tests (29 new in `lib/applications/crm.test.ts`); browser
 tests in `e2e/crm.spec.ts` (start from the shortlist, follow-up scheduled /
-shown / dismissed / off, agency + undisclosed client + recruiter). 15 of 16
-browser tests pass; the eligibility test fails on a pre-existing form bug
-(see Known limits).
+shown / dismissed / off, agency + undisclosed client + recruiter). All 16
+browser tests pass. Fixed alongside: Settings → Where you can work lost the
+radio choices after a save that failed validation (React 19 resets a form
+after its action), so a second save said "Choose one". A failed save now
+returns what was submitted and the form uses it as its defaults.
 
 ## Known limits
 
@@ -1232,10 +1234,6 @@ browser tests pass; the eligibility test fails on a pre-existing form bug
   apply link is a careers page closes only if the post is deleted or marked
   filled. Jobs you add yourself and jobs on dormant boards are never marked
   closed.
-- Settings → Where you can work: after a save that fails validation, the
-  radio choices fall back to the saved values (uncontrolled inputs reset by
-  the form action), so a second save can fail with "Choose one". The
-  eligibility browser test hits this. Not fixed yet.
 - With 11 stages the board scrolls sideways at laptop widths; drag works
   between visible columns (the browser scrolls while dragging near an edge),
   and every card also has a "Move to" select.

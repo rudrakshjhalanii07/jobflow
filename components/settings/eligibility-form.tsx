@@ -66,7 +66,14 @@ export function EligibilityForm({ profile }: { profile: Profile }) {
     if (state.ok && state.error) toast.error(state.error);
   }, [state]);
 
-  const sponsorship = profile.needs_sponsorship_elsewhere === null ? "" : profile.needs_sponsorship_elsewhere ? "yes" : "no";
+  // After a failed save React resets the form to its defaults, so the
+  // defaults become what was just submitted; otherwise the saved profile.
+  const sent = state.ok ? undefined : state.values;
+  const pick = (key: string, saved: string) => sent?.[key] ?? saved;
+  const sponsorship = pick(
+    "needs_sponsorship_elsewhere",
+    profile.needs_sponsorship_elsewhere === null ? "" : profile.needs_sponsorship_elsewhere ? "yes" : "no",
+  );
   const home = profile.residence_country ? countryName(profile.residence_country) : "your country";
 
   return (
@@ -81,7 +88,7 @@ export function EligibilityForm({ profile }: { profile: Profile }) {
             <select
               id="residence_country"
               name="residence_country"
-              defaultValue={profile.residence_country ?? ""}
+              defaultValue={pick("residence_country", profile.residence_country ?? "")}
               aria-invalid={Boolean(err.residence_country) || undefined}
               className="h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm"
             >
@@ -98,7 +105,7 @@ export function EligibilityForm({ profile }: { profile: Profile }) {
         <Choice
           name="accepts_contractor"
           legend="International contractor arrangements"
-          checked={profile.accepts_contractor === false ? "no" : "yes"}
+          checked={pick("accepts_contractor", profile.accepts_contractor === false ? "no" : "yes")}
           error={err.accepts_contractor}
           options={[
             ["yes", "Count them: contractor, Deel or employer-of-record roles are fine"],
@@ -114,7 +121,7 @@ export function EligibilityForm({ profile }: { profile: Profile }) {
             <Input
               id="work_authorized_countries"
               name="work_authorized_countries"
-              defaultValue={profile.work_authorized_countries.map(countryName).join(", ")}
+              defaultValue={pick("work_authorized_countries", profile.work_authorized_countries.map(countryName).join(", "))}
               placeholder="Countries, comma separated"
               aria-invalid={Boolean(err.work_authorized_countries) || undefined}
               aria-describedby="work_authorized_countries-hint"
@@ -130,7 +137,7 @@ export function EligibilityForm({ profile }: { profile: Profile }) {
             <Input
               id="home_city"
               name="home_city"
-              defaultValue={profile.home_city ?? ""}
+              defaultValue={pick("home_city", profile.home_city ?? "")}
               placeholder="Optional"
               maxLength={80}
               aria-invalid={Boolean(err.home_city) || undefined}
@@ -149,7 +156,7 @@ export function EligibilityForm({ profile }: { profile: Profile }) {
         <Choice
           name="relocation"
           legend="Would you relocate for an on-site or hybrid job?"
-          checked={profile.relocation ?? ""}
+          checked={pick("relocation", profile.relocation ?? "")}
           error={err.relocation}
           options={RELOCATION.map((r) => [r, RELOCATION_LABELS[r]] as const)}
         />

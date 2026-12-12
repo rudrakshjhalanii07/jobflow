@@ -10,7 +10,14 @@ import { reclassifyAllJobs } from "@/lib/eligibility/service";
 import { matchSettingsSchema, roleFamilies } from "@/lib/matching/classify";
 import { rematchAllJobs } from "@/lib/matching/service";
 
-export type FormState = { ok?: boolean; error?: string; fieldErrors?: Record<string, string>; message?: string };
+export type FormState = {
+  ok?: boolean;
+  error?: string;
+  fieldErrors?: Record<string, string>;
+  message?: string;
+  /** What was submitted, returned on failure so the form can show it again (React 19 resets forms after an action). */
+  values?: Record<string, string>;
+};
 
 const blank = (v: unknown) => (typeof v === "string" && v.trim() === "" ? null : v);
 const text = (max: number) => z.preprocess(blank, z.string().trim().max(max).nullable());
@@ -186,6 +193,15 @@ export async function saveMatchSettings(_prev: FormState, formData: FormData): P
   return { ok: true, message: `Thresholds saved. Re-matched ${matched} job${matched === 1 ? "" : "s"}.` };
 }
 
+const ELIGIBILITY_FIELDS = [
+  "residence_country",
+  "work_authorized_countries",
+  "needs_sponsorship_elsewhere",
+  "relocation",
+  "accepts_contractor",
+  "home_city",
+] as const;
+
 const eligibilitySchema = z.object({
   residence_country: z.preprocess(blank, z.string().regex(/^[A-Z]{2}$/).nullable()),
   work_authorized_countries: z.array(z.string().regex(/^[A-Z]{2}$/)).min(1, "Add at least one country").max(30),
@@ -202,10 +218,14 @@ const eligibilitySchema = z.object({
 export async function saveEligibility(_prev: FormState, formData: FormData): Promise<FormState> {
   const { supabase, user } = await requireUser();
 
+  const values = Object.fromEntries(
+    ELIGIBILITY_FIELDS.map((k) => [k, String(formData.get(k) ?? "")]),
+  );
   const typed = splitList(formData.get("work_authorized_countries"));
   const unknown = typed.filter((t) => !parseCountry(t));
   if (unknown.length) {
     return {
+      values,
       error: "Some fields need attention.",
       fieldErrors: { work_authorized_countries: `Not a country JobFlow knows: ${unknown.join(", ")}` },
     };
@@ -220,13 +240,14 @@ export async function saveEligibility(_prev: FormState, formData: FormData): Pro
   });
   if (!parsed.success) {
     return {
+      values,
       error: "Some fields need attention.",
       fieldErrors: Object.fromEntries(parsed.error.issues.map((i) => [String(i.path[0]), i.message])),
     };
   }
 
   const { error } = await supabase.from("profiles").update(parsed.data).eq("id", user.id);
-  if (error) return { error: `Could not save: ${error.message}` };
+  if (error) return { values, error: `Could not save: ${error.message}` };
 
   const report = await reclassifyAllJobs(supabase, user.id);
   await supabase.from("activity_log").insert({
