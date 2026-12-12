@@ -1216,6 +1216,67 @@ radio choices after a save that failed validation (React 19 resets a form
 after its action), so a second save said "Choose one". A failed save now
 returns what was submitted and the form uses it as its defaults.
 
+### Phase 5A-2: agency and duplicate detection ✅ (2026-12-12)
+
+Agency jobs are first-class opportunities. This step labels and warns; it
+never filters, ranks down, hides or merges anything. No schema change: both
+readings are computed when a page or action needs them.
+
+- **Agency reading** (`lib/applications/agency.ts`, pure). Read from the
+  posting's title and description only, never from the company's name:
+  "on behalf of our client", "our client, X, is…", an agency describing
+  itself, "hiring for a leading MNC", confidential-client wording, third-party
+  payroll. Sentences where an employer says it does *not* accept agency
+  submissions are skipped (Agoda ends every posting with one). Plural "our
+  clients" (consultancies), "the staffing industry", "we are hiring for
+  multiple roles" and C2H don't count. Three outcomes: agency (with the
+  quoted sentences), none found, or no text to read (LinkedIn alerts carry
+  no description, so JobFlow says it can't tell rather than calling them
+  direct). The client is "disclosed" only when the posting writes a name right
+  after "our client"; confidential wording always wins; a client is never
+  guessed.
+- **Duplicate detection** (`lib/applications/duplicates.ts`, pure). Above
+  ingestion's exact dedup (source id, canonical URL, fingerprint), it compares
+  role words (developer = engineer), seniority (senior vs junior never match),
+  place (Bangalore = Bengaluru; a bare country is "unknown", not different),
+  the real employer (an agency's named client counts as the employer; a
+  confidential client is unknown), shared apply links and description text
+  (word 3-grams). "Likely": same link, near-identical text, or same employer
+  with the same role. "Possible": similar role at the same employer, or an
+  undisclosed-client agency posting with the same role in the same place, or
+  two postings sharing much of their text. Two listings on one company's own
+  board are never flagged (that's the company's choice). A light first pass
+  over every job shortlists by title or link (`shortlist`), and only those
+  descriptions are loaded (`lib/applications/duplicate-check.ts`).
+- **Where it shows.** Job page: "Who's hiring" (the agency reading with its
+  quotes) and "Possible duplicates" (each with reasons, where it was found,
+  its own agency reading and your application). Application page: the same
+  list, and "Who's involved" pre-filled from the posting when nothing is
+  recorded yet (channel agency, the posting company as the agency, client
+  named or not disclosed), marked as a suggestion and saved only when you
+  press Save.
+- **Warnings.** Creating an application for a job that may be the same opening
+  as one you already have an application for needs "Create anyway" (checked
+  again on the server). "Start all" on Shortlisted holds such jobs back and
+  says which; start them from the job page. Moving an application into
+  Applied when you already applied to a possible duplicate is undone with a
+  "Move anyway" action. Each override is logged as
+  `application.duplicate_warning_overridden` with the stage (create / applied)
+  and the matches (job, application, level, reasons, source), and shows in
+  the application's activity.
+- Relevance, eligibility, Discover's default view and the LinkedIn alert
+  forwarding are untouched.
+
+Measured on the owner's 256 jobs (read-only): 0 agency postings (193 read,
+none found; 63 with no text, LinkedIn alerts among them), 1 duplicate pair
+(Enveritas' backend role on HN and on its Greenhouse board: possible), none of
+Agoda's many similar board listings flagged.
+
+Tests: 17 unit tests in `lib/applications/agency-duplicates.test.ts` (309
+total); browser tests in `e2e/duplicates.spec.ts` (warn at create, create
+anyway, nothing merged, warn at Applied, move anyway, agency suggestion saved
+only on Save). All 19 browser tests pass.
+
 ## Known limits
 
 - "Today" and "this week" counts use the server clock (UTC on Vercel), not
@@ -1237,6 +1298,10 @@ returns what was submitted and the form uses it as its defaults.
 - With 11 stages the board scrolls sideways at laptop widths; drag works
   between visible columns (the browser scrolls while dragging near an edge),
   and every card also has a "Move to" select.
+- Agency detection reads posting text only. LinkedIn alert jobs have none, so
+  an agency posting there shows as "can't tell" until you record it under
+  "Who's involved". Duplicate warnings at create and move-to-Applied only
+  consider jobs that already have an application.
 - LinkedIn: only links and titles from alert emails or pasted URLs. JobFlow
   will not fetch LinkedIn pages (their terms and robots.txt forbid it); paste
   the description yourself.

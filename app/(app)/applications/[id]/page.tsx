@@ -3,13 +3,17 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { agencyNote, duplicateItems } from "@/components/applications/agency-reading";
+import { DuplicateList } from "@/components/applications/duplicate-list";
 import { StatusSelect } from "@/components/applications/status-select";
 import { RelevanceMark } from "@/components/jobs/relevance";
 import { PageBody } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireOnboardedUser } from "@/lib/auth";
 import { requestTime } from "@/lib/clock";
+import { duplicateReport } from "@/lib/applications/duplicate-check";
 import { getApplication, listStatuses } from "@/lib/applications/queries";
+import { isOneOf, JOB_SOURCES, SOURCE_LABELS } from "@/lib/domain";
 import { APPLICATION_DATE_LABELS } from "@/lib/applications/schema";
 import { absoluteDate, dayInputValue, formatDay, relativeDate, workplaceLabel } from "@/lib/format";
 import { effectiveRelevance, firstOf } from "@/lib/jobs/queries";
@@ -29,6 +33,8 @@ const FIELD_LABELS: Record<string, string> = {
   employer_disclosed: "employer disclosure",
   recruiter_contact_id: "recruiter",
 };
+
+const sourceLabel = (s: string) => (isOneOf(JOB_SOURCES, s) ? SOURCE_LABELS[s] : s);
 
 type HistoryRow = { id: string; action: string; details: unknown; created_at: string };
 
@@ -56,6 +62,10 @@ function describe(entry: HistoryRow, timeZone: string | null): string {
       return `Follow-up scheduled for ${absoluteDate(String(d.due_at), timeZone)} (${d.days} days after applying)`;
     case "application.follow_ups_dismissed":
       return `${d.count} pending follow-up${d.count === 1 ? "" : "s"} dismissed on moving to ${d.status}`;
+    case "application.duplicate_warning_overridden": {
+      const n = Array.isArray(d.matches) ? d.matches.length : 0;
+      return `${d.stage === "applied" ? "Moved to Applied" : "Created"} despite ${n} possible duplicate${n === 1 ? "" : "s"}`;
+    }
     case "application.people_updated": {
       const fields = Array.isArray(d.fields) ? d.fields.map((f) => FIELD_LABELS[String(f)] ?? String(f)) : [];
       return fields.length ? `Updated ${fields.join(", ")}` : "Updated who's involved";
@@ -72,6 +82,7 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
   if (!app) notFound();
 
   const job = firstOf(app.job);
+  const report = job ? await duplicateReport(supabase, user.id, job.id) : null;
   const status = firstOf(app.status);
   const tz = profile.timezone;
   const now = await requestTime();
@@ -89,6 +100,11 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
   const agency = firstOf(app.agency);
   const recruiter = firstOf(app.recruiter);
   const employerMode = !app.employer_disclosed ? "undisclosed" : app.company_id && app.company_id !== job?.company_id ? "named" : "posting";
+  // Nothing recorded yet and the posting reads as an agency's: suggest it,
+  // without saving. A client is named only if the posting names it.
+  const signal = report?.agency;
+  const suggest = !app.channel && !app.agency_company_id && signal?.involvement === "agency" ? signal : null;
+  const suggestedMode = suggest ? (suggest.client === "disclosed" && suggest.clientName ? "named" : "undisclosed") : null;
   const employerLabel = employerMode === "undisclosed" ? "Client not disclosed" : employerMode === "named" ? employer?.name : job?.company_name;
   const statusChanges = app.history.filter((h) => h.action === "application.created" || h.action === "application.status_changed");
 
@@ -155,11 +171,12 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
           <ApplicationPeopleForm
             applicationId={app.id}
             postingCompany={job?.company_name ?? "The company"}
+            suggested={suggest ? `${agencyNote(suggest)}, from “${suggest.evidence[0]?.quote}”.` : null}
             values={{
-              channel: app.channel ?? "",
-              employerMode,
-              employerName: employerMode === "named" ? (employer?.name ?? "") : "",
-              agencyName: agency?.name ?? "",
+              channel: app.channel ?? (suggest ? "agency" : ""),
+              employerMode: suggestedMode ?? employerMode,
+              employerName: suggestedMode === "named" ? (suggest?.clientName ?? "") : employerMode === "named" ? (employer?.name ?? "") : "",
+              agencyName: agency?.name ?? (suggest ? (job?.company_name ?? "") : ""),
               recruiterName: recruiter?.name ?? "",
               recruiterEmail: recruiter?.email ?? "",
               recruiterLinkedin: recruiter?.linkedin_url ?? "",
@@ -174,6 +191,15 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
             </h2>
             <ApplicationDates applicationId={app.id} dates={dates} />
           </section>
+
+          {report && report.duplicates.length > 0 && (
+            <section aria-labelledby="duplicates" className="space-y-3">
+              <h2 id="duplicates" className="text-lg">
+                Possible duplicates
+              </h2>
+              <DuplicateList items={duplicateItems(report.duplicates, sourceLabel)} />
+            </section>
+          )}
 
           <section aria-labelledby="history" className="space-y-3">
             <h2 id="history" className="text-lg">

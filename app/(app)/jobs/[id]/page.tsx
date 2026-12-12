@@ -3,7 +3,9 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
+import { AgencyReading, duplicateItems } from "@/components/applications/agency-reading";
 import { ApplicationBadge } from "@/components/applications/application-badge";
+import { DuplicateList } from "@/components/applications/duplicate-list";
 import { CreateApplicationForm } from "@/components/applications/create-application-form";
 import { ClosedMark } from "@/components/jobs/closed-mark";
 import { asEligibility, asRoute, EligibilityMark } from "@/components/jobs/eligibility";
@@ -14,6 +16,7 @@ import { PageBody } from "@/components/page";
 import { Skeleton } from "@/components/ui/skeleton";
 import { requireOnboardedUser } from "@/lib/auth";
 import { ELIGIBILITY_LABELS, SOURCE_LABELS, TRIAGE_LABELS, isOneOf, JOB_SOURCES, TRIAGE_STATUSES } from "@/lib/domain";
+import { duplicateReport, withApplications } from "@/lib/applications/duplicate-check";
 import { listStatuses } from "@/lib/applications/queries";
 import { absoluteDate, employmentLabel, formatDay, formatExperience, formatSalary, relativeDate, workplaceLabel } from "@/lib/format";
 import { effectiveRelevance, firstOf, getJob } from "@/lib/jobs/queries";
@@ -41,8 +44,10 @@ const sourceLabel = (s: string) => (isOneOf(JOB_SOURCES, s) ? SOURCE_LABELS[s] :
 async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const [{ id }, sp] = await Promise.all([params, searchParams]);
   const { supabase, user, profile } = await requireOnboardedUser();
-  const [job, statuses] = await Promise.all([getJob(supabase, user.id, id), listStatuses(supabase, user.id)]);
-  if (!job) notFound();
+  const [job, statuses, report] = await Promise.all([getJob(supabase, user.id, id), listStatuses(supabase, user.id), duplicateReport(supabase, user.id, id)]);
+  if (!job || !report) notFound();
+  const duplicates = duplicateItems(report.duplicates, sourceLabel);
+  const repeatApplications = duplicateItems(withApplications(report.duplicates), sourceLabel);
   const application = firstOf(job.applications);
 
   const match = Array.isArray(job.job_matches) ? job.job_matches[0] : job.job_matches;
@@ -193,6 +198,25 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
             )}
           </section>
 
+          <section aria-labelledby="hiring" className="space-y-3">
+            <h2 id="hiring" className="text-xl">
+              Who&rsquo;s hiring
+            </h2>
+            <AgencyReading signal={report.agency} postingCompany={job.company_name} />
+          </section>
+
+          {duplicates.length > 0 && (
+            <section aria-labelledby="duplicates" className="space-y-3">
+              <h2 id="duplicates" className="text-xl">
+                Possible duplicates
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                These may be the same opening, found elsewhere or posted by someone else. They stay separate jobs, each with its own source; nothing is merged.
+              </p>
+              <DuplicateList items={duplicates} />
+            </section>
+          )}
+
           <section aria-labelledby="description" className="space-y-4">
             <h2 id="description" className="text-xl">
               Description
@@ -239,7 +263,7 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
                 </Link>
               </div>
             ) : (
-              <CreateApplicationForm jobId={job.id} statuses={statuses} />
+              <CreateApplicationForm jobId={job.id} statuses={statuses} duplicates={repeatApplications} />
             )}
           </section>
 

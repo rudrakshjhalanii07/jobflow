@@ -1,13 +1,15 @@
 "use client";
 
 import { useTransition } from "react";
-import { toast } from "sonner";
-import { moveApplication } from "@/app/(app)/applications/actions";
+import { moveWithCheck } from "./move-with-check";
 import { cn } from "@/lib/utils";
 
 export type StatusOption = { id: string; label: string; is_closed: boolean };
 
-/** Changes an application's status. Every change is logged by the database. */
+/**
+ * Changes an application's status. Every change is logged by the database;
+ * moving into Applied warns first about a possible repeat application.
+ */
 export function StatusSelect({
   applicationId,
   statusId,
@@ -39,13 +41,15 @@ export function StatusSelect({
         const next = e.target.value;
         const to = statuses.find((s) => s.id === next)?.label ?? "the new status";
         onMoved?.(next);
-        start(async () => {
-          const r = await moveApplication(applicationId, next);
-          if (r.error) {
-            onMoved?.(statusId);
-            toast.error(r.error);
-          } else toast.success(`Moved to ${to}`);
-        });
+        start(() =>
+          moveWithCheck({
+            applicationId,
+            statusId: next,
+            toLabel: to,
+            revert: () => onMoved?.(statusId),
+            reapply: () => onMoved?.(next),
+          }),
+        );
       }}
     >
       <optgroup label="In progress">

@@ -3,8 +3,7 @@
 import Link from "next/link";
 import { useState, useTransition, type DragEvent } from "react";
 import { CalendarClock, GripVertical } from "lucide-react";
-import { toast } from "sonner";
-import { moveApplication } from "@/app/(app)/applications/actions";
+import { moveWithCheck } from "./move-with-check";
 import { cn } from "@/lib/utils";
 import { StatusSelect, type StatusOption } from "./status-select";
 
@@ -37,13 +36,15 @@ export function ApplicationBoard({ cards, columns, statuses }: { cards: BoardCar
     if (from === statusId) return;
     setMoved((m) => ({ ...m, [card.id]: statusId }));
     const to = statuses.find((s) => s.id === statusId)?.label ?? "the new status";
-    start(async () => {
-      const r = await moveApplication(card.id, statusId);
-      if (r.error) {
-        setMoved((m) => ({ ...m, [card.id]: from }));
-        toast.error(r.error);
-      } else toast.success(`Moved to ${to}`);
-    });
+    start(() =>
+      moveWithCheck({
+        applicationId: card.id,
+        statusId,
+        toLabel: to,
+        revert: () => setMoved((m) => ({ ...m, [card.id]: from })),
+        reapply: () => setMoved((m) => ({ ...m, [card.id]: statusId })),
+      }),
+    );
   };
 
   const onDrop = (e: DragEvent, statusId: string) => {

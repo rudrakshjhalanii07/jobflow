@@ -1,11 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useState } from "react";
 import { Briefcase } from "lucide-react";
 import { createApplication, type CreateApplicationState } from "@/app/(app)/applications/actions";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
+import { DuplicateList, type DuplicateItem } from "./duplicate-list";
 import type { StatusOption } from "./status-select";
 
 const fieldClass =
@@ -13,10 +14,14 @@ const fieldClass =
 
 /**
  * Turns a job into an application. Nothing else creates one: shortlisting,
- * collecting or matching a job never does.
+ * collecting or matching a job never does. When the job may be the same
+ * opening as one you already have an application for, the form says so and
+ * asks for "Create anyway" (the server checks again and logs the choice).
  */
-export function CreateApplicationForm({ jobId, statuses }: { jobId: string; statuses: StatusOption[] }) {
+export function CreateApplicationForm({ jobId, statuses, duplicates = [] }: { jobId: string; statuses: StatusOption[]; duplicates?: DuplicateItem[] }) {
   const [state, action, pending] = useActionState<CreateApplicationState, FormData>(createApplication, {});
+  const [confirmed, setConfirmed] = useState(false);
+  const warnings: DuplicateItem[] = state.duplicates?.length ? state.duplicates : duplicates;
   const open = statuses.filter((s) => !s.is_closed);
   const preparing = open[0]?.id ?? statuses[0]?.id;
   return (
@@ -42,7 +47,17 @@ export function CreateApplicationForm({ jobId, statuses }: { jobId: string; stat
         </p>
         {state.fieldErrors?.appliedAt && <p className="text-xs text-destructive">{state.fieldErrors.appliedAt}</p>}
       </div>
-      {state.error && (
+      {warnings.length > 0 && (
+        <div role="note" className="space-y-2 rounded-md border border-amber-ink/30 bg-amber-wash/60 p-3">
+          <p className="font-medium text-amber-ink">You may already have an application for this opening</p>
+          <DuplicateList items={warnings} className="border-amber-ink/20" />
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" name="confirmDuplicate" value="1" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} className="mt-0.5 accent-brand" />
+            Create anyway: it&rsquo;s a different opening, or I want both tracked. Nothing is merged and both keep their sources.
+          </label>
+        </div>
+      )}
+      {state.error && (state.duplicates?.length ? !confirmed : true) && (
         <p role="alert" className="text-sm text-destructive">
           {state.error}{" "}
           {state.existingId && (
@@ -52,7 +67,7 @@ export function CreateApplicationForm({ jobId, statuses }: { jobId: string; stat
           )}
         </p>
       )}
-      <Button type="submit" disabled={pending} className="w-full">
+      <Button type="submit" disabled={pending || (warnings.length > 0 && !confirmed)} className="w-full">
         <Briefcase /> {pending ? "Creating…" : "Create application"}
       </Button>
     </form>

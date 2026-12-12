@@ -251,7 +251,18 @@ const selectClass =
  * Employer, agency and recruiter are separate facts. "Not disclosed" means the
  * agency hasn't named its client: no employer is stored, never a guess.
  */
-export function ApplicationPeopleForm({ applicationId, postingCompany, values }: { applicationId: string; postingCompany: string; values: PeopleValues }) {
+export function ApplicationPeopleForm({
+  applicationId,
+  postingCompany,
+  values,
+  suggested = null,
+}: {
+  applicationId: string;
+  postingCompany: string;
+  values: PeopleValues;
+  /** Set when the values were filled in from the posting and nothing is saved yet. */
+  suggested?: string | null;
+}) {
   const [mode, setMode] = useState<EmployerMode>(values.employerMode);
   const [dirty, setDirty] = useState(false);
   const [state, action, pending] = useActionState(async (prev: Awaited<ReturnType<typeof saveApplicationPeople>>, formData: FormData) => {
@@ -268,6 +279,11 @@ export function ApplicationPeopleForm({ applicationId, postingCompany, values }:
   return (
     <form action={action} onChange={() => setDirty(true)} className="space-y-5" aria-label="Who's involved">
       <input type="hidden" name="applicationId" value={applicationId} />
+      {suggested && (
+        <p role="note" className="rounded-md bg-amber-wash/60 px-3 py-2 text-sm text-amber-ink">
+          Filled in from the posting: {suggested} Nothing is saved until you check it and press Save.
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="channel">How you applied</Label>

@@ -21,6 +21,7 @@ import {
   reorderStatuses,
   statusLabelSchema,
 } from "@/lib/applications/schema";
+import { alreadyApplied, duplicateReport, lightJobs, warningDetails, withApplications, type DuplicateRow } from "@/lib/applications/duplicate-check";
 import { normalizeCompanyName } from "@/lib/ingestion/normalize";
 import type { Json } from "@/lib/supabase/database.types";
 
@@ -135,9 +136,34 @@ async function applyFollowUpPlan(
   }
 }
 
+// --- duplicate warnings ------------------------------------------------------------
+
+/** What the browser needs to show a duplicate warning. */
+export type DuplicateWarning = { jobId: string; title: string; companyName: string; level: string; reasons: string[]; applicationId: string | null; status: string | null };
+
+const toWarning = (r: DuplicateRow): DuplicateWarning => ({
+  jobId: r.jobId,
+  title: r.title,
+  companyName: r.companyName,
+  level: r.level,
+  reasons: r.reasons,
+  applicationId: r.application?.id ?? null,
+  status: r.application?.status ?? null,
+});
+
+/** Records that the owner saw a duplicate warning and went ahead. Nothing is merged. */
+async function logOverride(session: Session, applicationId: string, jobId: string, stage: "create" | "applied", rows: DuplicateRow[]) {
+  await log(session, {
+    applicationId,
+    jobId,
+    action: "application.duplicate_warning_overridden",
+    details: { stage, matches: warningDetails(rows) },
+  });
+}
+
 // --- create -------------------------------------------------------------------
 
-export type CreateApplicationState = Result & { existingId?: string };
+export type CreateApplicationState = Result & { existingId?: string; duplicates?: DuplicateWarning[] };
 
 /** The only way an application is created: an explicit submit from a job page. */
 export async function createApplication(_prev: CreateApplicationState, formData: FormData): Promise<CreateApplicationState> {
@@ -163,6 +189,16 @@ export async function createApplication(_prev: CreateApplicationState, formData:
   const status = await ownStatus(session, input.statusId);
   if (!status) return { error: "Pick a status from your pipeline.", fieldErrors: { statusId: "Unknown status" } };
 
+  // Warn before a second application for what may be the same opening.
+  const report = await duplicateReport(supabase, user.id, job.id);
+  const repeats = withApplications(report?.duplicates ?? []);
+  const confirmed = formData.get("confirmDuplicate") === "1";
+  if (repeats.length && !confirmed)
+    return {
+      error: "This may be the same opening as an application you already have. Check it, then tick “Create anyway” if it's a different one.",
+      duplicates: repeats.map(toWarning),
+    };
+
   const { data, error } = await supabase
     .from("applications")
     .insert({
@@ -180,13 +216,21 @@ export async function createApplication(_prev: CreateApplicationState, formData:
     return { error: "This job already has an application.", existingId: existing?.id };
   }
   if (error) return { error: `Could not create the application: ${error.message}` };
+  if (repeats.length) await logOverride(session, data.id, job.id, "create", repeats);
   await applyFollowUpPlan(session, data, status);
   redirect(`/applications/${data.id}?created=1`);
 }
 
 // --- status -------------------------------------------------------------------
 
-export async function moveApplication(applicationId: string, statusId: string): Promise<Result> {
+export type MoveResult = Result & { duplicates?: DuplicateWarning[] };
+
+/**
+ * Moves an application. Moving into Applied first checks for an application
+ * you have already sent for what may be the same opening; then the move waits
+ * for `confirmDuplicate` and the override is logged.
+ */
+export async function moveApplication(applicationId: string, statusId: string, confirmDuplicate = false): Promise<MoveResult> {
   const session = await requireUser();
   const { supabase, user } = session;
   const parsed = z.object({ applicationId: id, statusId: id }).safeParse({ applicationId, statusId });
@@ -205,6 +249,13 @@ export async function moveApplication(applicationId: string, statusId: string): 
   const status = await ownStatus(session, parsed.data.statusId);
   if (!status) return { error: "Unknown status" };
 
+  let repeats: DuplicateRow[] = [];
+  if (status.system_key === "applied") {
+    const report = await duplicateReport(supabase, user.id, app.job_id);
+    repeats = alreadyApplied(report?.duplicates ?? []).filter((r) => r.application?.id !== app.id);
+    if (repeats.length && !confirmDuplicate) return { duplicates: repeats.map(toWarning) };
+  }
+
   const appliedAt = appliedAtOnStatusChange(status, app.applied_at, (await getProfile(user.id))?.timezone);
   const { error } = await supabase
     .from("applications")
@@ -212,6 +263,7 @@ export async function moveApplication(applicationId: string, statusId: string): 
     .eq("user_id", user.id)
     .eq("id", app.id);
   if (error) return { error: `Could not move the application: ${error.message}` };
+  if (repeats.length) await logOverride(session, app.id, app.job_id, "applied", repeats);
   await applyFollowUpPlan(session, { ...app, applied_at: appliedAt ?? app.applied_at }, status);
   refresh();
   return { ok: true };
@@ -219,12 +271,14 @@ export async function moveApplication(applicationId: string, statusId: string): 
 
 // --- start from the shortlist -----------------------------------------------------
 
-export type StartResult = Result & { created?: number; existing?: number };
+export type StartResult = Result & { created?: number; existing?: number; held?: { jobId: string; title: string }[] };
 
 /**
  * One click from a shortlisted job to an application in Interested. Each job
  * still becomes an application only through this explicit action; jobs that
- * already have one are left alone and counted.
+ * already have one are left alone and counted. A job that may repeat an
+ * application you already have (or one started in this same click) is held
+ * back: start it from its own page, where the warning can be read.
  */
 export async function startApplications(jobIds: string[]): Promise<StartResult> {
   const session = await requireUser();
@@ -245,14 +299,26 @@ export async function startApplications(jobIds: string[]): Promise<StartResult> 
   const fresh = (jobs ?? []).filter((j) => !already.has(j.id));
   let created = 0;
   let existing = already.size;
+  const held: { jobId: string; title: string }[] = [];
+  const startedNow = new Set<string>();
+  const index = fresh.length ? await lightJobs(supabase, user.id) : [];
   for (const job of fresh) {
+    const report = await duplicateReport(supabase, user.id, job.id, index);
+    const repeats = (report?.duplicates ?? []).filter((r) => r.application || startedNow.has(r.jobId));
+    if (repeats.length) {
+      held.push({ jobId: job.id, title: index.find((r) => r.id === job.id)?.title ?? "A job" });
+      continue;
+    }
     const { error } = await supabase.from("applications").insert({ user_id: user.id, job_id: job.id, company_id: job.company_id, status_id: status.id });
     if (error?.code === UNIQUE_VIOLATION) existing++;
-    else if (error) return { error: `Could not start the application: ${error.message}`, created, existing };
-    else created++;
+    else if (error) return { error: `Could not start the application: ${error.message}`, created, existing, held };
+    else {
+      created++;
+      startedNow.add(job.id);
+    }
   }
   refresh();
-  return { ok: true, created, existing };
+  return { ok: true, created, existing, held };
 }
 
 // --- details ------------------------------------------------------------------
