@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import { ArrowLeft, ArrowUpRight } from "lucide-react";
 import { agencyNote, duplicateItems } from "@/components/applications/agency-reading";
 import { DuplicateList } from "@/components/applications/duplicate-list";
+import { ApplicationMaterials } from "@/components/materials/application-materials";
 import { StatusSelect } from "@/components/applications/status-select";
 import { RelevanceMark } from "@/components/jobs/relevance";
 import { PageBody } from "@/components/page";
@@ -17,6 +18,9 @@ import { isOneOf, JOB_SOURCES, SOURCE_LABELS } from "@/lib/domain";
 import { APPLICATION_DATE_LABELS } from "@/lib/applications/schema";
 import { absoluteDate, dayInputValue, formatDay, relativeDate, workplaceLabel } from "@/lib/format";
 import { effectiveRelevance, firstOf } from "@/lib/jobs/queries";
+import { parseGrounding } from "@/lib/materials/grounding";
+import { listEntries, listLibrary, listMaterials, listResumes } from "@/lib/materials/queries";
+import { ANSWER_TEMPLATES } from "@/lib/materials/templates";
 import { ApplicationDates, ApplicationDetailsForm, ApplicationPeopleForm, DeleteApplication, type DateRow } from "./application-controls";
 
 export const metadata: Metadata = { title: "Application" };
@@ -66,6 +70,35 @@ function describe(entry: HistoryRow, timeZone: string | null): string {
       const n = Array.isArray(d.matches) ? d.matches.length : 0;
       return `${d.stage === "applied" ? "Moved to Applied" : "Created"} despite ${n} possible duplicate${n === 1 ? "" : "s"}`;
     }
+    case "material.drafted":
+      return d.kind === "cover_letter" ? "Drafted a cover letter" : `Added the question “${d.question}”`;
+    case "material.updated":
+      return `Edited ${d.kind === "cover_letter" ? "the cover letter" : "an answer"}${d.unapproved ? " (back to draft)" : ""}`;
+    case "material.approved": {
+      const n = Array.isArray(d.overridden) ? d.overridden.length : 0;
+      const what = d.kind === "cover_letter" ? "the cover letter" : `the answer to “${d.question}”`;
+      return n ? `Approved ${what} despite ${n} unchecked claim${n === 1 ? "" : "s"}` : `Approved ${what}`;
+    }
+    case "material.unapproved":
+      return `Moved ${d.kind === "cover_letter" ? "the cover letter" : "an answer"} back to draft`;
+    case "material.deleted":
+      return `Deleted ${d.kind === "cover_letter" ? "a cover letter" : `the answer to “${d.question}”`}`;
+    case "resume.tailored":
+      return `Tailored “${d.base}” for this job`;
+    case "application.resume_set":
+      return d.name ? `Résumé set to “${d.name}”` : "Résumé cleared";
+    case "resume.approved":
+      return "Approved the tailored résumé";
+    case "resume.updated":
+      return "Edited the tailored résumé";
+    case "resume.unapproved":
+      return "Moved the tailored résumé back to draft";
+    case "resume.file_uploaded":
+      return `Attached ${d.file_name} to the tailored résumé`;
+    case "resume.file_removed":
+      return "Removed the tailored résumé's PDF";
+    case "resume.deleted":
+      return `Deleted the résumé “${d.name}”`;
     case "application.people_updated": {
       const fields = Array.isArray(d.fields) ? d.fields.map((f) => FIELD_LABELS[String(f)] ?? String(f)) : [];
       return fields.length ? `Updated ${fields.join(", ")}` : "Updated who's involved";
@@ -106,6 +139,22 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
   const suggest = !app.channel && !app.agency_company_id && signal?.involvement === "agency" ? signal : null;
   const suggestedMode = suggest ? (suggest.client === "disclosed" && suggest.clientName ? "named" : "undisclosed") : null;
   const employerLabel = employerMode === "undisclosed" ? "Client not disclosed" : employerMode === "named" ? employer?.name : job?.company_name;
+  const [materials, resumes, library, entries] = await Promise.all([
+    listMaterials(supabase, user.id, app.id),
+    listResumes(supabase, user.id),
+    listLibrary(supabase, user.id),
+    listEntries(supabase, user.id),
+  ]);
+  const materialView = (m: (typeof materials)[number]) => ({
+    id: m.id,
+    kind: m.kind as "cover_letter" | "answer",
+    question: m.question,
+    body: m.body,
+    status: m.status,
+    origin: m.origin,
+    applicationId: m.application_id,
+    grounding: parseGrounding(m.grounding),
+  });
   const statusChanges = app.history.filter((h) => h.action === "application.created" || h.action === "application.status_changed");
 
   return (
@@ -163,6 +212,20 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
               coverLetter: app.cover_letter ?? "",
               notes: app.notes ?? "",
             }}
+          />
+
+          <h2 id="materials" className="pt-6 text-xl">
+            Materials
+          </h2>
+          <ApplicationMaterials
+            applicationId={app.id}
+            resumeId={app.resume_id}
+            resumes={resumes.map((r) => ({ id: r.id, name: r.name, kind: r.kind, status: r.status, forThisApplication: r.application_id === app.id }))}
+            coverLetters={materials.filter((m) => m.kind === "cover_letter").map(materialView)}
+            answers={materials.filter((m) => m.kind === "answer").map(materialView)}
+            library={library.map((l) => ({ id: l.id, question: l.question, status: l.status }))}
+            templates={ANSWER_TEMPLATES.map((t) => ({ key: t.key, question: t.question }))}
+            entryCount={entries.length}
           />
 
           <h2 id="people" className="pt-6 text-xl">

@@ -53,16 +53,16 @@ test("full lifecycle: create, move, details, dates, history", async ({ page }) =
   // Details persist.
   await page.getByLabel("Résumé version").filter({ visible: true }).fill("v4 backend");
   await page.getByLabel("Salary expectation").filter({ visible: true }).fill("24 LPA");
-  await page.getByLabel("Cover letter").filter({ visible: true }).fill("Dear team, I build full-stack products.");
   await page.getByLabel("Notes").filter({ visible: true }).fill("Recruiter: Priya");
   await page.getByRole("button", { name: "Save details" }).click();
   await expect(page.getByText("Application saved").filter({ visible: true })).toBeVisible();
   await page.reload();
   await expect(page.getByLabel("Résumé version").filter({ visible: true })).toHaveValue("v4 backend");
   await expect(page.getByLabel("Salary expectation").filter({ visible: true })).toHaveValue("24 LPA");
-  await expect(page.getByLabel("Cover letter").filter({ visible: true })).toHaveValue("Dear team, I build full-stack products.");
+  // Cover letters now live in Materials; the old free-text box only shows when it already holds text.
+  await expect(page.getByLabel("Cover letter (pasted earlier)")).toHaveCount(0);
   await expect(page.getByLabel("Notes").filter({ visible: true })).toHaveValue("Recruiter: Priya");
-  await expect(page.getByRole("list", { name: "Activity" })).toContainText("Updated résumé version, salary expectation, cover letter, notes");
+  await expect(page.getByRole("list", { name: "Activity" })).toContainText("Updated résumé version, salary expectation, notes");
 
   // Interview and follow-up dates.
   await page.getByRole("radio", { name: "Interview" }).click();

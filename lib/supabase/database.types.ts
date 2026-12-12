@@ -66,6 +66,72 @@ export type Database = {
           },
         ]
       }
+      application_materials: {
+        Row: {
+          application_id: string | null
+          approved_at: string | null
+          body: string
+          created_at: string
+          grounding: Json | null
+          id: string
+          kind: string
+          library_answer_id: string | null
+          origin: string
+          question: string | null
+          status: string
+          template_key: string | null
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          application_id?: string | null
+          approved_at?: string | null
+          body?: string
+          created_at?: string
+          grounding?: Json | null
+          id?: string
+          kind: string
+          library_answer_id?: string | null
+          origin?: string
+          question?: string | null
+          status?: string
+          template_key?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          application_id?: string | null
+          approved_at?: string | null
+          body?: string
+          created_at?: string
+          grounding?: Json | null
+          id?: string
+          kind?: string
+          library_answer_id?: string | null
+          origin?: string
+          question?: string | null
+          status?: string
+          template_key?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "application_materials_application_owner_fk"
+            columns: ["application_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "application_materials_library_owner_fk"
+            columns: ["library_answer_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "application_materials"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       application_statuses: {
         Row: {
           created_at: string
@@ -114,6 +180,7 @@ export type Database = {
           next_interview_at: string | null
           notes: string | null
           recruiter_contact_id: string | null
+          resume_id: string | null
           resume_version: string | null
           salary_expectation: string | null
           status_changed_at: string
@@ -135,6 +202,7 @@ export type Database = {
           next_interview_at?: string | null
           notes?: string | null
           recruiter_contact_id?: string | null
+          resume_id?: string | null
           resume_version?: string | null
           salary_expectation?: string | null
           status_changed_at?: string
@@ -156,6 +224,7 @@ export type Database = {
           next_interview_at?: string | null
           notes?: string | null
           recruiter_contact_id?: string | null
+          resume_id?: string | null
           resume_version?: string | null
           salary_expectation?: string | null
           status_changed_at?: string
@@ -197,6 +266,13 @@ export type Database = {
             columns: ["recruiter_contact_id", "user_id"]
             isOneToOne: false
             referencedRelation: "contacts"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "applications_resume_owner_fk"
+            columns: ["resume_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "resumes"
             referencedColumns: ["id", "user_id"]
           },
           {
@@ -380,6 +456,63 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      experience_entries: {
+        Row: {
+          created_at: string
+          end_date: string | null
+          highlights: string[]
+          id: string
+          is_current: boolean
+          kind: string
+          location: string | null
+          organization: string | null
+          position: number
+          start_date: string | null
+          summary: string | null
+          technologies: string[]
+          title: string
+          updated_at: string
+          url: string | null
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          end_date?: string | null
+          highlights?: string[]
+          id?: string
+          is_current?: boolean
+          kind: string
+          location?: string | null
+          organization?: string | null
+          position?: number
+          start_date?: string | null
+          summary?: string | null
+          technologies?: string[]
+          title: string
+          updated_at?: string
+          url?: string | null
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          end_date?: string | null
+          highlights?: string[]
+          id?: string
+          is_current?: boolean
+          kind?: string
+          location?: string | null
+          organization?: string | null
+          position?: number
+          start_date?: string | null
+          summary?: string | null
+          technologies?: string[]
+          title?: string
+          updated_at?: string
+          url?: string | null
+          user_id?: string
+        }
+        Relationships: []
       }
       follow_up_reminders: {
         Row: {
@@ -984,6 +1117,78 @@ export type Database = {
           years_experience?: number | null
         }
         Relationships: []
+      }
+      resumes: {
+        Row: {
+          application_id: string | null
+          approved_at: string | null
+          base_resume_id: string | null
+          content: NonNullable<Json>
+          created_at: string
+          file_name: string | null
+          file_path: string | null
+          file_size: number | null
+          file_uploaded_at: string | null
+          grounding: Json | null
+          id: string
+          kind: string
+          name: string
+          status: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          application_id?: string | null
+          approved_at?: string | null
+          base_resume_id?: string | null
+          content?: Json
+          created_at?: string
+          file_name?: string | null
+          file_path?: string | null
+          file_size?: number | null
+          file_uploaded_at?: string | null
+          grounding?: Json | null
+          id?: string
+          kind: string
+          name: string
+          status?: string
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          application_id?: string | null
+          approved_at?: string | null
+          base_resume_id?: string | null
+          content?: Json
+          created_at?: string
+          file_name?: string | null
+          file_path?: string | null
+          file_size?: number | null
+          file_uploaded_at?: string | null
+          grounding?: Json | null
+          id?: string
+          kind?: string
+          name?: string
+          status?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "resumes_application_owner_fk"
+            columns: ["application_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "resumes_base_owner_fk"
+            columns: ["base_resume_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "resumes"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
       }
       screened_postings: {
         Row: {

@@ -61,11 +61,16 @@ export function ApplicationDetailsForm({ applicationId, values }: { applicationI
         {field("resumeVersion", "Résumé version", "Which file or variant you sent", { placeholder: "e.g. v4 backend", maxLength: 200 })}
         {field("salaryExpectation", "Salary expectation", "What you asked for, as you said it", { placeholder: "e.g. 24 LPA", maxLength: 200 })}
       </div>
-      <div className="space-y-1.5">
-        <Label htmlFor="coverLetter">Cover letter</Label>
-        <Textarea id="coverLetter" name="coverLetter" defaultValue={values.coverLetter} rows={8} className={cn(fieldClass, "text-sm leading-relaxed")} placeholder="Paste the letter you sent, if any." />
-        {err.coverLetter && <p className="text-xs text-destructive">{err.coverLetter}</p>}
-      </div>
+      {/* Cover letters live under Materials since 5A-3; this keeps one pasted before then editable. */}
+      {values.coverLetter ? (
+        <div className="space-y-1.5">
+          <Label htmlFor="coverLetter">Cover letter (pasted earlier)</Label>
+          <Textarea id="coverLetter" name="coverLetter" defaultValue={values.coverLetter} rows={8} className={cn(fieldClass, "text-sm leading-relaxed")} />
+          {err.coverLetter && <p className="text-xs text-destructive">{err.coverLetter}</p>}
+        </div>
+      ) : (
+        <input type="hidden" name="coverLetter" value="" />
+      )}
       <div className="space-y-1.5">
         <Label htmlFor="notes">Notes</Label>
         <Textarea id="notes" name="notes" defaultValue={values.notes} rows={5} className={cn(fieldClass, "text-sm")} placeholder="Who you spoke to, what they asked, what to prepare…" />

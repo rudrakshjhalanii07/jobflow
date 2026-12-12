@@ -409,6 +409,9 @@ recorded in the remote `supabase_migrations.schema_migrations` table.
 | applications | Created only by explicit action; one per job; `status_id` → own status; derived `next_interview_at` / `next_follow_up_at` |
 | follow_up_reminders | Application interview and follow-up dates (M2); general reminders in M4 |
 | contacts, outreach | Milestone 4 |
+| experience_entries | The only source of facts about you: roles, projects, education…, with highlights and technologies (5A-3) |
+| resumes | Base and tailored résumés: a quoted selection from the library, optional PDF in the private `resumes` bucket, draft/approved (5A-3) |
+| application_materials | Cover letters and answers per application, plus the answer library (`application_id` NULL); draft/approved (5A-3) |
 | activity_log | Append-only history |
 | source_configs, source_runs | Milestone 3 collection config and run logs (with idempotency keys) |
 
@@ -1277,6 +1280,81 @@ total); browser tests in `e2e/duplicates.spec.ts` (warn at create, create
 anyway, nothing merged, warn at Applied, move anyway, agency suggestion saved
 only on Save). All 19 browser tests pass.
 
+### Phase 5A-3: experience library, résumés and application materials ✅ (2026-12-12)
+
+Everything JobFlow writes about you is quoted or checked against one place:
+your experience library. Nothing is generated from anywhere else, nothing is
+sent or submitted, and no AI is used (that's 5B). Résumé content never goes
+in this repository: tests use fictional people and companies.
+
+- **Experience** (`/experience`): roles, projects, education, certifications,
+  awards. Each entry has dates, a summary, highlights (one per line) and
+  technologies. The only source of facts.
+- **Résumés** (`/resumes`): a base résumé starts with every entry and
+  highlight; you untick what doesn't belong. Highlights are quotes and can't be
+  retyped (edit the library instead; a quote that no longer matches is struck
+  through and blocks approval). Optional PDF: checked for the `%PDF` header,
+  ≤ 4 MB, stored under `<user id>/<résumé id>/` in the private `resumes`
+  bucket, opened through `/resumes/[id]/file` (a 60-second signed link). Print
+  view at `/resume-print/[id]` for "Save as PDF".
+- **Tailoring** (application page → Materials): copies a base résumé for one
+  application and reorders it toward the job's technologies
+  (`job_technologies`). Work keeps its chronological order; other entries and
+  highlights move up when they mention the job's stack. It never adds or
+  rewords anything; what the job asks for that no entry mentions is listed as
+  a gap, not added. `applications.resume_id` records the résumé used.
+- **Cover letters**: a fixed template that quotes up to four highlights from
+  the two most relevant entries, names the job's technologies you've used, and
+  leaves `[[Write: why {company} and this role…]]` for you. An undisclosed
+  client is never named (the agency is greeted instead).
+- **Application questions**: your own, or 8 common ones (years, location, work
+  authorisation, salary, notice, a relevant project, why this company, links)
+  pre-filled from your profile or left as placeholders. A similar question you
+  answered before offers that answer. The **answer library** (`/answers`)
+  keeps reusable answers.
+- **Grounding check** (`lib/materials/grounding.ts`, pure, deterministic). On
+  every save and approval. Blocks: unfilled `[[placeholders]]`; numbers that
+  appear nowhere in your facts or the job; technologies no experience entry
+  mentions (your profile stack does not count); more years than your profile
+  says; résumé quotes edited out of the library; missing entries. Warns only:
+  an organisation name it can't find. Answers you approved in the library
+  count for numbers and names, never for technologies, so a notice period is
+  vouched for once and reused. A blocked draft can still be approved with
+  "Approve anyway"; the overridden issues are logged.
+- **Approval follows the text.** Database triggers put an approved résumé or
+  material back to draft when its text, question, name or PDF changes, so no
+  code path keeps an approval on different text.
+
+Schema (`20261212180000_materials.sql`, additive only): three new tables with
+owner-only RLS (12 policies) and composite `(id, user_id)` foreign keys;
+`applications.resume_id`; two approval-reset trigger functions (not callable
+through the API); `activity_log` gains `experience`, `resume`, `material`; a
+private PDF-only bucket `resumes` (4 MB) with 4 storage policies that limit
+each user to their own folder. Server Actions accept bodies up to 4.1 MB
+(`next.config.ts`) for the PDF upload.
+
+Before applying, the migration was replayed on PGlite against the live schema
+(57 checks: schema matches live, a failure part-way leaves nothing behind, no
+existing row changes, existing policies byte-identical, ownership and folder
+rules hold under RLS, approval resets, undo restores schema and data exactly).
+The harness and the undo script are in
+`~/Backups/jobflow/2026-12-12-materials/` on the owner's machine. Applied live
+2026-12-12: existing applications, jobs, activity and profiles were
+byte-identical before and after, all 68 earlier policies unchanged, security
+advisors show nothing new. The history row was renamed to `20261212180000`.
+A bucket can only be dropped once its objects are gone, so undoing this needs
+the PDFs removed through the Storage API first.
+
+PostgREST can't embed the composite self-reference `resumes → resumes`, so a
+tailored résumé's base name is a second query (`getResume`).
+
+Tests: 23 unit tests in `lib/materials/materials.test.ts` (332 total);
+browser tests in `e2e/materials.spec.ts` (library, base résumé and private
+PDF, cover letter grounding and approval, answers and the library, tailoring,
+another user can't read, open or download any of it). All 25 browser tests
+pass. The old free-text cover letter box on an application now shows only
+when it already holds text.
+
 ## Known limits
 
 - "Today" and "this week" counts use the server clock (UTC on Vercel), not
@@ -1305,3 +1383,8 @@ only on Save). All 19 browser tests pass.
 - LinkedIn: only links and titles from alert emails or pasted URLs. JobFlow
   will not fetch LinkedIn pages (their terms and robots.txt forbid it); paste
   the description yourself.
+- The grounding check is literal: it finds numbers, known technologies and
+  capitalised names after "at / with / joined / for". A claim in plain words
+  ("I led the team") isn't checked; read drafts before approving them.
+- Résumés export through the browser's print dialog; there is no built-in
+  PDF renderer. Attach the PDF you actually send.

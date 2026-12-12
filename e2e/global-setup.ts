@@ -25,6 +25,20 @@ async function reset(user: TestUser) {
     if (r.error) throw new Error(`Reset ${user.email}: ${what}: ${r.error.message}`);
   };
   check("jobs", await client.from("jobs").delete().eq("user_id", userId));
+  // Phase 5A-3: the experience library, résumés (and their PDFs), library answers.
+  const { data: files, error: listError } = await client.storage.from("resumes").list(userId, { limit: 1000 });
+  if (listError) throw new Error(`Reset ${user.email}: résumé folders: ${listError.message}`);
+  for (const folder of files ?? []) {
+    const { data: inner } = await client.storage.from("resumes").list(`${userId}/${folder.name}`, { limit: 1000 });
+    const paths = (inner ?? []).map((f) => `${userId}/${folder.name}/${f.name}`);
+    if (paths.length) {
+      const { error } = await client.storage.from("resumes").remove(paths);
+      if (error) throw new Error(`Reset ${user.email}: résumé files: ${error.message}`);
+    }
+  }
+  check("résumés", await client.from("resumes").delete().eq("user_id", userId));
+  check("answer library", await client.from("application_materials").delete().eq("user_id", userId));
+  check("experience", await client.from("experience_entries").delete().eq("user_id", userId));
   check("contacts", await client.from("contacts").delete().eq("user_id", userId));
   check("companies", await client.from("companies").delete().eq("user_id", userId));
   check(
