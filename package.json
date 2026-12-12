@@ -15,7 +15,8 @@
     "backfill:eligibility": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/backfill-eligibility.ts",
     "discover": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/discover.ts",
     "check-links": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/check-links.ts",
-    "rescreen:alerts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/rescreen-alerts.ts"
+    "rescreen:alerts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/rescreen-alerts.ts",
+    "prefill": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./scripts/ts-hooks.mjs scripts/prefill.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

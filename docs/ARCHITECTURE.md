@@ -179,7 +179,10 @@ Each phase ships working and is verified against real data before the next.
    pg_cron job, the activation policy above.
 4. **LinkedIn alerts via Gmail**, feeding jobs and leads.
 5. **Contacts and outreach**: discovery, contacts UI, templates, Gmail
-   drafts, Follow-ups page.
+   drafts, Follow-ups page. Built 2026-12-12 as Phase 5E, together with
+   5C (local form prefill that stops before Submit, with submission
+   snapshots) and 5D (Gmail emails → suggested status changes, drafts
+   only). See DEVELOPMENT.md.
 6. **Later**: Remotive, Common Crawl, SmartRecruiters, daily digest, analytics.
 
 ## Housekeeping carried over

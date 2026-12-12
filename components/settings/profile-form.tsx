@@ -82,6 +82,9 @@ export function ProfileForm({
         {field("linkedin_url", "LinkedIn", { type: "url", placeholder: "https://linkedin.com/in/…" })}
         {field("github_url", "GitHub", { type: "url", placeholder: "https://github.com/…" })}
         {field("portfolio_url", "Portfolio", { type: "url", placeholder: "https://" })}
+        {field("phone", "Phone", { type: "tel", autoComplete: "tel", placeholder: "+91 …" })}
+        {field("contact_email", "Email for applications", { type: "email", autoComplete: "email", placeholder: "Leave empty to use your sign-in email" })}
+        <p className="text-xs text-muted-foreground sm:col-span-2">Phone and email go into application forms when you run the prefill on your computer; nowhere else.</p>
         <input type="hidden" name="timezone" value={profile.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone} />
       </fieldset>
 

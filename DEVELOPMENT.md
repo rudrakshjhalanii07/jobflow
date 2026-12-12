@@ -1147,6 +1147,8 @@ Follow-ups: postings that disappear from a board are marked closed since
 roles land in Irrelevant).
 
 ### Milestone 4: Companies, contacts, outreach, follow-ups
+
+Contacts, outreach and follow-ups: built in Phase 5E (below). Companies page still to come.
 ### Milestone 5: Analytics, polish, deployment
 
 ### Phase 5A-1: application tracker and follow-ups ✅ (2026-12-12)
@@ -1355,6 +1357,177 @@ another user can't read, open or download any of it). All 25 browser tests
 pass. The old free-text cover letter box on an application now shows only
 when it already holds text.
 
+### Phases 5C, 5D, 5E: prefill, Gmail updates, contacts and outreach ✅ (2026-12-12)
+
+Nothing in these phases submits an application, sends an email or moves an
+application on its own. Each one prepares the work and stops at your click.
+
+**5C: prefill on your computer** (`pnpm prefill <application id>`)
+
+- It runs locally in a visible Chrome window, as the owner only (never a
+  test account), with `.env.local`. It opens the job's apply link: Lever
+  gets `/apply` and Ashby `/application`. An embedded Greenhouse form is
+  found in its frame. LinkedIn links are refused; `--url=` takes the
+  company's own form instead.
+- It fills from your profile (name, split for first/last fields, email,
+  phone, location, links) and from approved materials only. The résumé
+  must be approved and have its PDF; it's uploaded as
+  `First-Last-Resume.pdf` from a private temp folder. The cover letter and
+  answers are used only if approved. An answer is used when its question
+  clearly matches the field, and for radios and selects only when it
+  matches a choice.
+- It never fills demographic, equal-opportunity, consent, privacy,
+  password or ID-number questions. Fields it can't fill are listed as
+  "left for you", required ones first.
+- It never presses anything. Filling is typing, choosing options and
+  attaching files (`lib/prefill/fill.ts`). A unit test fails if the prefill
+  code contains any click, key press, submit or dispatched event.
+- **Submission snapshot.** A script in the page listens for your own
+  Submit (form submit event or submit-like button click). At that moment it
+  records every field's label and value (never passwords; file fields as
+  file names), plus a full-page screenshot. Press Enter in the terminal to
+  take one by hand. Snapshots go to `application_submissions`, with each
+  value's source (profile, résumé, approved answer, "edited by you", you).
+  Screenshots go to the private `submissions` bucket under `<user id>/`,
+  opened through a 60-second signed link. The status doesn't change: move
+  the application to Applied yourself.
+- `--dry-run` reads the form headless and prints the plan; nothing is
+  filled or saved.
+
+**5D: Gmail via Apps Script** (`integrations/gmail-replies/`)
+
+- `mailSync()` runs every 15 minutes in your Google account. It first asks
+  `GET /api/mail/watch` for known addresses and domains (contacts,
+  employers' and agencies' websites, outreach recipients), ATS and
+  assessment sender domains, open applications' company names, and linked
+  threads. It forwards only emails from those, as at most 20,000
+  characters of plain text, to `POST /api/mail/inbound`.
+- **Matching** (`lib/mail/match.ts`, pure), strongest first: a thread
+  already linked, an outreach thread, a known contact, the company's own
+  domain (never a free-mail one), then the company named in an ATS email
+  (or in the subject of any other email). Several applications at one
+  company are separated by job title; if that fails, the email is stored
+  unlinked with its candidates and you pick one. An unmatched email isn't
+  stored.
+- **Reading** (`lib/mail/classify.ts`, pure, phrases with the quoted
+  sentence). Rejection beats offer, which beats assessment, then
+  interview, then received. The quoted thread under a reply is ignored.
+- **Suggestions.** A matched email that would move the application forward
+  gets a pending suggestion:
+  - received → Applied, from a stage before it;
+  - assessment, interview, offer → that stage, when it's further along;
+  - rejection → Rejected, from any open stage.
+  It shows on **Email updates** (`/inbox`), the application and Overview.
+  Move runs the same `moveApplication` as the board (duplicate warning at
+  Applied, automatic follow-ups, status history). Not now dismisses it.
+  Both are logged.
+- **Stored:** sender, subject, date, Gmail ids, kind, how it matched, and a
+  snippet of up to 300 characters. Never the whole email.
+- A named person writing from a company (not a robot address, not an ATS)
+  is offered as a contact. Saving makes the contact verified, source gmail.
+- **Drafts only.** `GET /api/mail/drafts` returns approved email outreach
+  you pressed "Create Gmail draft" on. The script creates the draft as a
+  reply in the thread when there is one, else as a new email, and reports
+  the draft id. It then tracks each draft:
+  - sent by you (a message from you in the thread after the draft) →
+    outreach marked sent, follow-up scheduled, logged as automatic;
+  - deleted → outreach back to Approved, with no draft request.
+  The script has no send call; a unit test fails if one appears.
+- All three endpoints use the `INGEST_WEBHOOK_SECRET` bearer and act for
+  `JOBFLOW_OWNER_USER_ID` only.
+
+**5E: contacts and outreach**
+
+- **Contacts** (`/contacts`, `/contacts/[id]`): add or edit (name, company,
+  title, role, email, LinkedIn link, notes). An email is verified only when
+  you tick it or the address wrote to you; changing it makes it unverified
+  again. Nothing is pattern-guessed. Sources: manual, gmail, job_posting.
+  The job page lists addresses written in the posting (`lib/outreach/extract.ts`:
+  privacy, legal and accommodation inboxes skipped; careers@ marked as an
+  inbox), each savable as an unverified contact. Without a LinkedIn link, a
+  people search on LinkedIn is offered for you to open.
+- **Outreach** (`/outreach`, `/outreach/[id]`, and from an application,
+  contact or email). Kinds: recruiter email, founder email, application
+  follow-up, LinkedIn connection note (≤ 300 characters), LinkedIn message,
+  other / reply. Templates (`lib/outreach/templates.ts`) work like cover
+  letters: fixed wording, one highlight quoted from the library, shared
+  stack, `[[placeholders]]`, and never an undisclosed client.
+- The 5A-3 grounding check runs on every save and on approval; "Approve
+  anyway" is logged. Editing approved text, subject or recipient puts it
+  back to draft and cancels a pending Gmail draft request (database
+  trigger).
+- Sending is yours:
+  - copy the text, open it in your mail app, or Create Gmail draft (email);
+  - copy the text and open the contact's profile (LinkedIn);
+  - then "I sent it".
+  Sending schedules an outreach follow-up (Settings → Application
+  pipeline → "Follow up after an email", default 5 days, 0 = off).
+  "They replied" or Cancel dismisses it. Outreach follow-ups show on the
+  Follow-ups page (new Outreach tab).
+- Settings → profile gains Phone and "Email for applications" (empty =
+  sign-in email), used only by the prefill.
+
+Schema (`20261212200000_prefill_mail_outreach.sql`, additive only):
+
+- `application_submissions` and `mail_messages`, owner-only RLS (8
+  policies) and composite `(id, user_id)` foreign keys, so nothing can
+  point at another user's application, contact or outreach.
+- `outreach` gains `to_email`, `gmail_thread_id`, `draft_requested_at`,
+  `gmail_draft_created_at`, `grounding`, plus:
+  - a `(id, user_id)` key;
+  - two CHECKs (a Gmail draft only for approved email);
+  - an approval-reset trigger, not callable through the API.
+- `profiles` gains `phone` and `contact_email`.
+- `activity_log` gains `submission` and `mail`.
+- A private PNG-only `submissions` bucket (10 MB) with 3 storage policies,
+  limited to the user's own folder. There's no update policy, so a
+  snapshot is never replaced.
+
+Replayed on PGlite against the live schema (fingerprints taken 2026-12-12):
+48 checks, all passing.
+
+- The schema matches live, and a failure part-way leaves nothing behind.
+- No existing row changes; existing policies are byte-identical.
+- Ownership, folder rules, suggestion shape and approval reset hold under RLS.
+- The undo restores schema and data exactly.
+
+The replay caught one bug before it reached live: `outreach_contact_idx`
+already existed (hardening migration), so the duplicate was removed. The
+harness and the undo script are in
+`~/Backups/jobflow/2026-12-12-prefill-mail-outreach/`.
+
+Tests: 44 new unit tests in `lib/mail/mail.test.ts`,
+`lib/outreach/outreach.test.ts` and `lib/prefill/prefill.test.ts` (376
+total). `e2e/prefill.spec.ts` fills local copies of a Greenhouse-style and
+a Lever-style form in real Chrome, served through `page.route`, so no ATS
+is contacted. It checks:
+
+- identity, résumé upload, cover letter, a radio answer and a text answer
+  are filled;
+- the free-text "why", gender and consent are left untouched;
+- nothing is submitted;
+- the snapshot captures the form as you sent it after your own Submit.
+
+These two tests need no server or sign-in. `e2e/outreach.spec.ts` covers the
+app side: a contact added unverified, outreach blocked by a placeholder then
+approved, a Gmail draft requested and cancelled (nothing sent), "I sent it"
+scheduling a follow-up and "They replied" dismissing it, an email suggestion
+that moves the application only on Move, the sender saved as a verified
+contact, phone and email in Settings, and user B seeing none of it. All 32
+browser tests pass.
+
+Applied live 2026-12-12 with the owner's approval. Before and after:
+
+- checksums of applications, outreach, profiles (new columns aside),
+  contacts, jobs, activity and follow-ups are identical;
+- the 80 earlier policies and 4 storage policies are byte-identical;
+- the security advisors show nothing new.
+
+The history row was renamed to `20261212200000`, and the types were
+regenerated from live. They are stricter (`NonNullable<Json>` for
+non-null jsonb columns), which tightened two casts in the résumé actions
+and the prefill script.
+
 ## Known limits
 
 - "Today" and "this week" counts use the server clock (UTC on Vercel), not
@@ -1388,3 +1561,15 @@ when it already holds text.
   ("I led the team") isn't checked; read drafts before approving them.
 - Résumés export through the browser's print dialog; there is no built-in
   PDF renderer. Attach the PDF you actually send.
+- Prefill knows Greenhouse, Lever and Ashby forms and plain HTML forms.
+  Custom widgets (Ashby's yes/no buttons, React comboboxes, location
+  autocompletes) are listed as "left for you"; Workday-style multi-page
+  flows aren't supported.
+- Email reading is phrase-based. An email worded unusually reads as
+  "other" (no suggestion), and the quote shows why a suggestion was made.
+  Emails are read only from senders on the watch list, so a recruiter
+  writing from an unknown personal address isn't seen until they're a
+  contact.
+- The Gmail script needs its own one-time setup
+  (`integrations/gmail-replies/README.md`). Until then, Create Gmail
+  draft waits; copying the text and "I sent it" work without it.

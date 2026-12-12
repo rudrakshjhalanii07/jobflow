@@ -12,6 +12,7 @@ import { listStatuses, statusUsage } from "@/lib/applications/queries";
 import { requireOnboardedUser } from "@/lib/auth";
 import { parseMatchSettings } from "@/lib/matching/classify";
 import { parseFollowUpSettings } from "@/lib/applications/schema";
+import { outreachFollowUpDays } from "@/lib/outreach/schema";
 import { ELIGIBILITY_RULE_VERSION } from "@/lib/eligibility/classify";
 import { RULE_VERSION } from "@/lib/matching/dictionary";
 import { loadStack } from "@/lib/profile";
@@ -70,7 +71,7 @@ async function SettingsContent() {
         </p>
         <PipelineEditor statuses={statuses.map((s) => ({ ...s, inUse: usage[s.id] ?? 0 }))} />
         <div className="pt-4">
-          <FollowUpForm afterApplyDays={parseFollowUpSettings(profile.follow_up_settings).afterApplyDays} />
+          <FollowUpForm afterApplyDays={parseFollowUpSettings(profile.follow_up_settings).afterApplyDays} afterOutreachDays={outreachFollowUpDays(profile.follow_up_settings)} />
         </div>
       </section>
 

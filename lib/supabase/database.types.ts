@@ -165,6 +165,69 @@ export type Database = {
         }
         Relationships: []
       }
+      application_submissions: {
+        Row: {
+          application_id: string
+          ats: string
+          captured_at: string
+          created_at: string
+          fields: NonNullable<Json>
+          id: string
+          left_for_you: NonNullable<Json>
+          material_ids: string[]
+          page_url: string
+          resume_id: string | null
+          screenshot_path: string | null
+          trigger: string
+          user_id: string
+        }
+        Insert: {
+          application_id: string
+          ats: string
+          captured_at?: string
+          created_at?: string
+          fields?: NonNullable<Json>
+          id?: string
+          left_for_you?: NonNullable<Json>
+          material_ids?: string[]
+          page_url: string
+          resume_id?: string | null
+          screenshot_path?: string | null
+          trigger: string
+          user_id: string
+        }
+        Update: {
+          application_id?: string
+          ats?: string
+          captured_at?: string
+          created_at?: string
+          fields?: NonNullable<Json>
+          id?: string
+          left_for_you?: NonNullable<Json>
+          material_ids?: string[]
+          page_url?: string
+          resume_id?: string | null
+          screenshot_path?: string | null
+          trigger?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "application_submissions_application_owner_fk"
+            columns: ["application_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "application_submissions_resume_owner_fk"
+            columns: ["resume_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "resumes"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       applications: {
         Row: {
           agency_company_id: string | null
@@ -334,8 +397,8 @@ export type Database = {
       }
       company_leads: {
         Row: {
-          attempts: number
           ats_keys: string[]
+          attempts: number
           board_keys: string[]
           contacts: NonNullable<Json>
           created_at: string
@@ -355,8 +418,8 @@ export type Database = {
           website: string | null
         }
         Insert: {
-          attempts?: number
           ats_keys?: string[]
+          attempts?: number
           board_keys?: string[]
           contacts?: NonNullable<Json>
           created_at?: string
@@ -376,8 +439,8 @@ export type Database = {
           website?: string | null
         }
         Update: {
-          attempts?: number
           ats_keys?: string[]
+          attempts?: number
           board_keys?: string[]
           contacts?: NonNullable<Json>
           created_at?: string
@@ -589,8 +652,8 @@ export type Database = {
           computed_at: string
           job_id: string
           reasons: string[]
-          rule_version: number
           route: string | null
+          rule_version: number
           signals: NonNullable<Json>
           user_id: string
           verdict: string
@@ -599,8 +662,8 @@ export type Database = {
           computed_at?: string
           job_id: string
           reasons?: string[]
-          rule_version: number
           route?: string | null
+          rule_version: number
           signals?: NonNullable<Json>
           user_id: string
           verdict: string
@@ -609,8 +672,8 @@ export type Database = {
           computed_at?: string
           job_id?: string
           reasons?: string[]
-          rule_version?: number
           route?: string | null
+          rule_version?: number
           signals?: NonNullable<Json>
           user_id?: string
           verdict?: string
@@ -907,6 +970,91 @@ export type Database = {
           },
         ]
       }
+      mail_messages: {
+        Row: {
+          application_id: string | null
+          contact_id: string | null
+          created_at: string
+          decided_at: string | null
+          from_email: string
+          from_name: string | null
+          gmail_message_id: string
+          gmail_thread_id: string
+          id: string
+          kind: string
+          match: NonNullable<Json>
+          outreach_id: string | null
+          received_at: string
+          snippet: string
+          subject: string
+          suggested_status_key: string | null
+          suggestion_state: string
+          user_id: string
+        }
+        Insert: {
+          application_id?: string | null
+          contact_id?: string | null
+          created_at?: string
+          decided_at?: string | null
+          from_email: string
+          from_name?: string | null
+          gmail_message_id: string
+          gmail_thread_id: string
+          id?: string
+          kind: string
+          match?: NonNullable<Json>
+          outreach_id?: string | null
+          received_at: string
+          snippet?: string
+          subject?: string
+          suggested_status_key?: string | null
+          suggestion_state?: string
+          user_id: string
+        }
+        Update: {
+          application_id?: string | null
+          contact_id?: string | null
+          created_at?: string
+          decided_at?: string | null
+          from_email?: string
+          from_name?: string | null
+          gmail_message_id?: string
+          gmail_thread_id?: string
+          id?: string
+          kind?: string
+          match?: NonNullable<Json>
+          outreach_id?: string | null
+          received_at?: string
+          snippet?: string
+          subject?: string
+          suggested_status_key?: string | null
+          suggestion_state?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mail_messages_application_owner_fk"
+            columns: ["application_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "mail_messages_contact_owner_fk"
+            columns: ["contact_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "contacts"
+            referencedColumns: ["id", "user_id"]
+          },
+          {
+            foreignKeyName: "mail_messages_outreach_owner_fk"
+            columns: ["outreach_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "outreach"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       outreach: {
         Row: {
           application_id: string | null
@@ -916,7 +1064,11 @@ export type Database = {
           company_id: string | null
           contact_id: string | null
           created_at: string
+          draft_requested_at: string | null
+          gmail_draft_created_at: string | null
           gmail_draft_id: string | null
+          gmail_thread_id: string | null
+          grounding: Json | null
           id: string
           kind: string
           replied_at: string | null
@@ -924,6 +1076,7 @@ export type Database = {
           status: string
           subject: string | null
           template_key: string | null
+          to_email: string | null
           updated_at: string
           user_id: string
         }
@@ -935,7 +1088,11 @@ export type Database = {
           company_id?: string | null
           contact_id?: string | null
           created_at?: string
+          draft_requested_at?: string | null
+          gmail_draft_created_at?: string | null
           gmail_draft_id?: string | null
+          gmail_thread_id?: string | null
+          grounding?: Json | null
           id?: string
           kind: string
           replied_at?: string | null
@@ -943,6 +1100,7 @@ export type Database = {
           status?: string
           subject?: string | null
           template_key?: string | null
+          to_email?: string | null
           updated_at?: string
           user_id: string
         }
@@ -954,7 +1112,11 @@ export type Database = {
           company_id?: string | null
           contact_id?: string | null
           created_at?: string
+          draft_requested_at?: string | null
+          gmail_draft_created_at?: string | null
           gmail_draft_id?: string | null
+          gmail_thread_id?: string | null
+          grounding?: Json | null
           id?: string
           kind?: string
           replied_at?: string | null
@@ -962,6 +1124,7 @@ export type Database = {
           status?: string
           subject?: string | null
           template_key?: string | null
+          to_email?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -1024,12 +1187,15 @@ export type Database = {
       }
       profiles: {
         Row: {
+          accepts_contractor: boolean
+          contact_email: string | null
           created_at: string
           employment_types: string[]
           follow_up_settings: NonNullable<Json>
           full_name: string | null
           github_url: string | null
           headline: string | null
+          home_city: string | null
           id: string
           is_test_account: boolean
           linkedin_url: string | null
@@ -1037,11 +1203,10 @@ export type Database = {
           match_settings: NonNullable<Json>
           needs_sponsorship_elsewhere: boolean | null
           onboarded_at: string | null
+          phone: string | null
           portfolio_url: string | null
           preferred_locations: string[]
           relocation: string | null
-          accepts_contractor: boolean
-          home_city: string | null
           residence_country: string | null
           salary_currency: string | null
           salary_min: number | null
@@ -1055,12 +1220,15 @@ export type Database = {
           years_experience: number | null
         }
         Insert: {
+          accepts_contractor?: boolean
+          contact_email?: string | null
           created_at?: string
           employment_types?: string[]
           follow_up_settings?: NonNullable<Json>
           full_name?: string | null
           github_url?: string | null
           headline?: string | null
+          home_city?: string | null
           id: string
           is_test_account?: boolean
           linkedin_url?: string | null
@@ -1068,11 +1236,10 @@ export type Database = {
           match_settings?: NonNullable<Json>
           needs_sponsorship_elsewhere?: boolean | null
           onboarded_at?: string | null
+          phone?: string | null
           portfolio_url?: string | null
           preferred_locations?: string[]
           relocation?: string | null
-          accepts_contractor?: boolean
-          home_city?: string | null
           residence_country?: string | null
           salary_currency?: string | null
           salary_min?: number | null
@@ -1086,12 +1253,15 @@ export type Database = {
           years_experience?: number | null
         }
         Update: {
+          accepts_contractor?: boolean
+          contact_email?: string | null
           created_at?: string
           employment_types?: string[]
           follow_up_settings?: NonNullable<Json>
           full_name?: string | null
           github_url?: string | null
           headline?: string | null
+          home_city?: string | null
           id?: string
           is_test_account?: boolean
           linkedin_url?: string | null
@@ -1099,11 +1269,10 @@ export type Database = {
           match_settings?: NonNullable<Json>
           needs_sponsorship_elsewhere?: boolean | null
           onboarded_at?: string | null
+          phone?: string | null
           portfolio_url?: string | null
           preferred_locations?: string[]
           relocation?: string | null
-          accepts_contractor?: boolean
-          home_city?: string | null
           residence_country?: string | null
           salary_currency?: string | null
           salary_min?: number | null
@@ -1141,7 +1310,7 @@ export type Database = {
           application_id?: string | null
           approved_at?: string | null
           base_resume_id?: string | null
-          content?: Json
+          content?: NonNullable<Json>
           created_at?: string
           file_name?: string | null
           file_path?: string | null
@@ -1159,7 +1328,7 @@ export type Database = {
           application_id?: string | null
           approved_at?: string | null
           base_resume_id?: string | null
-          content?: Json
+          content?: NonNullable<Json>
           created_at?: string
           file_name?: string | null
           file_path?: string | null
@@ -1260,64 +1429,64 @@ export type Database = {
           board_key: string | null
           company_id: string | null
           confidence: string | null
-          discovered_via: Json | null
-          last_yield_at: string | null
-          next_run_at: string | null
-          stats: NonNullable<Json>
-          status: string
-          verified_at: string | null
           config: NonNullable<Json>
           created_at: string
+          discovered_via: Json | null
           enabled: boolean
           id: string
           last_run_at: string | null
           last_status: string | null
+          last_yield_at: string | null
           name: string
+          next_run_at: string | null
           source_type: string
+          stats: NonNullable<Json>
+          status: string
           updated_at: string
           user_id: string
+          verified_at: string | null
         }
         Insert: {
           board_key?: string | null
           company_id?: string | null
           confidence?: string | null
-          discovered_via?: Json | null
-          last_yield_at?: string | null
-          next_run_at?: string | null
-          stats?: NonNullable<Json>
-          status?: string
-          verified_at?: string | null
           config?: NonNullable<Json>
           created_at?: string
+          discovered_via?: Json | null
           enabled?: boolean
           id?: string
           last_run_at?: string | null
           last_status?: string | null
+          last_yield_at?: string | null
           name: string
+          next_run_at?: string | null
           source_type: string
+          stats?: NonNullable<Json>
+          status?: string
           updated_at?: string
           user_id: string
+          verified_at?: string | null
         }
         Update: {
           board_key?: string | null
           company_id?: string | null
           confidence?: string | null
-          discovered_via?: Json | null
-          last_yield_at?: string | null
-          next_run_at?: string | null
-          stats?: NonNullable<Json>
-          status?: string
-          verified_at?: string | null
           config?: NonNullable<Json>
           created_at?: string
+          discovered_via?: Json | null
           enabled?: boolean
           id?: string
           last_run_at?: string | null
           last_status?: string | null
+          last_yield_at?: string | null
           name?: string
+          next_run_at?: string | null
           source_type?: string
+          stats?: NonNullable<Json>
+          status?: string
           updated_at?: string
           user_id?: string
+          verified_at?: string | null
         }
         Relationships: [
           {
@@ -1410,8 +1579,125 @@ export type Database = {
   }
 }
 
-type PublicSchema = Database["public"]
+type DatabaseWithoutInternals = Omit<Database, "__InternalSupabase">
 
-export type Tables<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Row"]
-export type TablesInsert<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Insert"]
-export type TablesUpdate<T extends keyof PublicSchema["Tables"]> = PublicSchema["Tables"][T]["Update"]
+type DefaultSchema = DatabaseWithoutInternals[Extract<keyof Database, "public">]
+
+export type Tables<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof (DefaultSchema["Tables"] & DefaultSchema["Views"])
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+        DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? (DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"] &
+      DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Views"])[TableName] extends {
+      Row: infer R
+    }
+    ? R
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])
+    ? (DefaultSchema["Tables"] &
+        DefaultSchema["Views"])[DefaultSchemaTableNameOrOptions] extends {
+        Row: infer R
+      }
+      ? R
+      : never
+    : never
+
+export type TablesInsert<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Insert: infer I
+    }
+    ? I
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Insert: infer I
+      }
+      ? I
+      : never
+    : never
+
+export type TablesUpdate<
+  DefaultSchemaTableNameOrOptions extends
+    | keyof DefaultSchema["Tables"]
+    | { schema: keyof DatabaseWithoutInternals },
+  TableName extends (DefaultSchemaTableNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"]
+    : never) = never,
+> = DefaultSchemaTableNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaTableNameOrOptions["schema"]]["Tables"][TableName] extends {
+      Update: infer U
+    }
+    ? U
+    : never
+  : DefaultSchemaTableNameOrOptions extends keyof DefaultSchema["Tables"]
+    ? DefaultSchema["Tables"][DefaultSchemaTableNameOrOptions] extends {
+        Update: infer U
+      }
+      ? U
+      : never
+    : never
+
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends (DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never) = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends (PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never) = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
+export const Constants = {
+  public: {
+    Enums: {},
+  },
+} as const

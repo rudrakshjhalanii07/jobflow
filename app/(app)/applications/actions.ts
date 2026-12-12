@@ -23,6 +23,7 @@ import {
 } from "@/lib/applications/schema";
 import { alreadyApplied, duplicateReport, lightJobs, warningDetails, withApplications, type DuplicateRow } from "@/lib/applications/duplicate-check";
 import { normalizeCompanyName } from "@/lib/ingestion/normalize";
+import { outreachDaysSchema } from "@/lib/outreach/schema";
 import type { Json } from "@/lib/supabase/database.types";
 
 // Ownership: every query below filters on user_id = the verified user, on top
@@ -682,11 +683,14 @@ export async function saveFollowUpSettings(_prev: Result, formData: FormData): P
   const { supabase, user } = await requireUser();
   const parsed = followUpSettingsSchema.safeParse({ afterApplyDays: formData.get("afterApplyDays") });
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid number", fieldErrors: fieldErrors(parsed.error) };
+  const outreachRaw = formData.get("afterOutreachDays");
+  const outreach = outreachRaw === null ? null : outreachDaysSchema.safeParse(outreachRaw);
+  if (outreach && !outreach.success) return { error: outreach.error.issues[0]?.message ?? "Invalid number", fieldErrors: { afterOutreachDays: outreach.error.issues[0]?.message ?? "Invalid number" } };
   const profile = await getProfile(user.id);
   const current = (profile?.follow_up_settings ?? {}) as Record<string, Json>;
   const { error } = await supabase
     .from("profiles")
-    .update({ follow_up_settings: { ...current, afterApplyDays: parsed.data.afterApplyDays } })
+    .update({ follow_up_settings: { ...current, afterApplyDays: parsed.data.afterApplyDays, ...(outreach?.success ? { afterOutreachDays: outreach.data } : {}) } })
     .eq("id", user.id);
   if (error) return { error: `Could not save: ${error.message}` };
   await supabase.from("activity_log").insert({
@@ -694,7 +698,7 @@ export async function saveFollowUpSettings(_prev: Result, formData: FormData): P
     entity_type: "profile",
     entity_id: user.id,
     action: "profile.follow_up_settings_updated",
-    details: { afterApplyDays: parsed.data.afterApplyDays },
+    details: { afterApplyDays: parsed.data.afterApplyDays, ...(outreach?.success ? { afterOutreachDays: outreach.data } : {}) },
   });
   refresh();
   return { ok: true };

@@ -16,7 +16,7 @@ import type { ServerSupabase } from "@/lib/supabase/server";
 const BUCKET = "resumes";
 const MAX_PDF_BYTES = 4 * 1024 * 1024;
 const id = z.uuid();
-const toJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as Json;
+const toJson = (v: unknown) => JSON.parse(JSON.stringify(v)) as NonNullable<Json>;
 
 async function ownResume(supabase: ServerSupabase, userId: string, resumeId: string) {
   const { data, error } = await supabase

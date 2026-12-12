@@ -21,6 +21,13 @@ import { effectiveRelevance, firstOf } from "@/lib/jobs/queries";
 import { parseGrounding } from "@/lib/materials/grounding";
 import { listEntries, listLibrary, listMaterials, listResumes } from "@/lib/materials/queries";
 import { ANSWER_TEMPLATES } from "@/lib/materials/templates";
+import { MailList } from "@/components/mail/mail-list";
+import { NewOutreach } from "@/components/outreach/new-outreach";
+import { PrefillCommand } from "@/components/prefill/prefill-command";
+import { SubmissionList } from "@/components/prefill/submission-list";
+import { mailViews } from "@/lib/mail/view";
+import { listMail, listOutreach, listSubmissions } from "@/lib/outreach/queries";
+import { OUTREACH_KIND_LABELS, OUTREACH_STATUS_LABELS, type OutreachKind, type OutreachStatus } from "@/lib/outreach/schema";
 import { ApplicationDates, ApplicationDetailsForm, ApplicationPeopleForm, DeleteApplication, type DateRow } from "./application-controls";
 
 export const metadata: Metadata = { title: "Application" };
@@ -99,6 +106,28 @@ function describe(entry: HistoryRow, timeZone: string | null): string {
       return "Removed the tailored résumé's PDF";
     case "resume.deleted":
       return `Deleted the résumé “${d.name}”`;
+    case "submission.captured":
+      return d.trigger === "submit_click" ? "Submission snapshot taken on your Submit click" : "Submission snapshot taken";
+    case "mail.received":
+      return `Email: ${d.subject ?? "(no subject)"}${d.suggestion ? ` (suggests ${d.suggestion})` : ""}`;
+    case "mail.suggestion_accepted":
+      return `Moved to ${d.to} from an email`;
+    case "mail.suggestion_dismissed":
+      return "Dismissed an email's suggestion";
+    case "mail.linked":
+      return `Linked the email “${d.subject}”`;
+    case "outreach.drafted":
+      return "Drafted outreach";
+    case "outreach.approved":
+      return "Approved outreach";
+    case "outreach.sent":
+      return "Outreach sent";
+    case "outreach.replied":
+      return "Outreach replied";
+    case "outreach.gmail_draft_created":
+      return "Outreach put in Gmail drafts";
+    case "contact.created":
+      return "Saved a contact";
     case "application.people_updated": {
       const fields = Array.isArray(d.fields) ? d.fields.map((f) => FIELD_LABELS[String(f)] ?? String(f)) : [];
       return fields.length ? `Updated ${fields.join(", ")}` : "Updated who's involved";
@@ -139,12 +168,17 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
   const suggest = !app.channel && !app.agency_company_id && signal?.involvement === "agency" ? signal : null;
   const suggestedMode = suggest ? (suggest.client === "disclosed" && suggest.clientName ? "named" : "undisclosed") : null;
   const employerLabel = employerMode === "undisclosed" ? "Client not disclosed" : employerMode === "named" ? employer?.name : job?.company_name;
-  const [materials, resumes, library, entries] = await Promise.all([
+  const [materials, resumes, library, entries, submissions, mail, outreach] = await Promise.all([
     listMaterials(supabase, user.id, app.id),
     listResumes(supabase, user.id),
     listLibrary(supabase, user.id),
     listEntries(supabase, user.id),
+    listSubmissions(supabase, user.id, app.id),
+    listMail(supabase, user.id, { applicationId: app.id, limit: 50 }),
+    listOutreach(supabase, user.id, { applicationId: app.id }),
   ]);
+  const stageLabels = new Map(statuses.filter((s) => s.system_key).map((s) => [s.system_key!, s.label]));
+  const mailItems = mailViews(mail, { labels: stageLabels, timeZone: tz, choices: new Map() });
   const materialView = (m: (typeof materials)[number]) => ({
     id: m.id,
     kind: m.kind as "cover_letter" | "answer",
@@ -227,6 +261,55 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
             templates={ANSWER_TEMPLATES.map((t) => ({ key: t.key, question: t.question }))}
             entryCount={entries.length}
           />
+
+          <h2 id="prefill" className="pt-6 text-xl">
+            Prefill the form
+          </h2>
+          <div className="space-y-3 text-sm">
+            <p className="max-w-2xl text-muted-foreground">
+              On your computer, in the JobFlow folder, this opens the application form in Chrome and fills what JobFlow knows: your profile, the approved résumé
+              and its PDF, the approved cover letter and answers. It never presses Submit and leaves personal and consent questions to you. When you submit,
+              it saves a snapshot of what you sent here. Add <code className="font-mono text-xs">--dry-run</code> to see the plan without filling.
+            </p>
+            <PrefillCommand applicationId={app.id} />
+            {submissions.length > 0 && (
+              <>
+                <h3 className="pt-2 text-base">What you submitted</h3>
+                <SubmissionList applicationId={app.id} items={submissions} timeZone={tz} />
+              </>
+            )}
+          </div>
+
+          <h2 id="outreach" className="pt-6 text-xl">
+            Outreach
+          </h2>
+          <div className="space-y-4">
+            <NewOutreach applicationId={app.id} defaultKind={app.applied_at ? "application_follow_up" : "recruiter_email"} />
+            {outreach.length > 0 && (
+              <ul className="divide-y divide-border border-y border-border text-sm">
+                {outreach.map((o) => (
+                  <li key={o.id} className="flex justify-between gap-4 py-3">
+                    <Link href={`/outreach/${o.id}`} className="font-medium hover:underline hover:underline-offset-4">
+                      {o.subject || OUTREACH_KIND_LABELS[o.kind as OutreachKind]}
+                    </Link>
+                    <span className="shrink-0 text-muted-foreground">
+                      {OUTREACH_STATUS_LABELS[o.status as OutreachStatus]}
+                      {firstOf(o.contact)?.name && ` · ${firstOf(o.contact)?.name}`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {mailItems.length > 0 && (
+            <>
+              <h2 id="emails" className="pt-6 text-xl">
+                Emails
+              </h2>
+              <MailList items={mailItems} showApplication={false} />
+            </>
+          )}
 
           <h2 id="people" className="pt-6 text-xl">
             Who&rsquo;s involved

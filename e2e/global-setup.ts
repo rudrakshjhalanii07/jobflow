@@ -24,6 +24,16 @@ async function reset(user: TestUser) {
   const check = (what: string, r: { error: { message: string } | null }) => {
     if (r.error) throw new Error(`Reset ${user.email}: ${what}: ${r.error.message}`);
   };
+  // Phases 5C–5E: emails, outreach, submission snapshots and their screenshots.
+  check("emails", await client.from("mail_messages").delete().eq("user_id", userId));
+  check("submissions", await client.from("application_submissions").delete().eq("user_id", userId));
+  check("outreach", await client.from("outreach").delete().eq("user_id", userId));
+  const { data: shots } = await client.storage.from("submissions").list(userId, { limit: 1000 });
+  for (const folder of shots ?? []) {
+    const { data: inner } = await client.storage.from("submissions").list(`${userId}/${folder.name}`, { limit: 1000 });
+    const paths = (inner ?? []).map((f) => `${userId}/${folder.name}/${f.name}`);
+    if (paths.length) await client.storage.from("submissions").remove(paths);
+  }
   check("jobs", await client.from("jobs").delete().eq("user_id", userId));
   // Phase 5A-3: the experience library, résumés (and their PDFs), library answers.
   const { data: files, error: listError } = await client.storage.from("resumes").list(userId, { limit: 1000 });
@@ -45,7 +55,7 @@ async function reset(user: TestUser) {
     "eligibility settings",
     await client
       .from("profiles")
-      .update({ residence_country: null, work_authorized_countries: [], needs_sponsorship_elsewhere: null, relocation: null, follow_up_settings: {} })
+      .update({ residence_country: null, work_authorized_countries: [], needs_sponsorship_elsewhere: null, relocation: null, follow_up_settings: {}, phone: null, contact_email: null })
       .eq("id", userId),
   );
   check("custom statuses", await client.from("application_statuses").delete().eq("user_id", userId).is("system_key", null));

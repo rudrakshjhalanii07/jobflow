@@ -17,11 +17,12 @@ const KINDS = [
   { key: undefined, label: "Everything" },
   { key: "application_follow_up", label: "Follow-ups" },
   { key: "interview", label: "Interviews" },
+  { key: "outreach_follow_up", label: "Outreach" },
 ] as const;
 
 async function FollowUps({ searchParams }: PageProps<"/follow-ups">) {
   const sp = await searchParams;
-  const kind = sp.kind === "interview" || sp.kind === "application_follow_up" ? sp.kind : undefined;
+  const kind = sp.kind === "interview" || sp.kind === "application_follow_up" || sp.kind === "outreach_follow_up" ? sp.kind : undefined;
   const { supabase, user, profile } = await requireOnboardedUser();
   const now = new Date(await requestTime());
   const { items, groups } = await listFollowUps(supabase, user.id, { now, timeZone: profile.timezone, kind });

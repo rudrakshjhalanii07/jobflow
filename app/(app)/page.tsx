@@ -8,6 +8,7 @@ import { EmptyState, PageBody, PageHeader, SectionTitle } from "@/components/pag
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { listFollowUps } from "@/lib/applications/queries";
+import { pendingMailCount } from "@/lib/outreach/queries";
 import { requireOnboardedUser } from "@/lib/auth";
 import { requestTime } from "@/lib/clock";
 import { isConfigured } from "@/lib/eligibility/classify";
@@ -38,9 +39,10 @@ async function OverviewContent() {
   const { supabase, user, profile } = await requireOnboardedUser();
   const eligibilityConfigured = isConfigured(toEligibilityProfile(profile));
   const now = new Date(await requestTime());
-  const [o, followUps] = await Promise.all([
+  const [o, followUps, pendingMail] = await Promise.all([
     getOverview(supabase, user.id, eligibilityConfigured),
     listFollowUps(supabase, user.id, { now, timeZone: profile.timezone }),
+    pendingMailCount(supabase, user.id),
   ]);
   const due = [...followUps.groups.overdue, ...followUps.groups.today];
   const nextUp = due.length > 0 ? due.slice(0, 5) : followUps.groups.upcoming.slice(0, 3);
@@ -140,6 +142,14 @@ async function OverviewContent() {
           </div>
           <div>
             <SectionTitle>Today</SectionTitle>
+            {pendingMail > 0 && (
+              <p className="mb-2 text-sm">
+                <Link href="/inbox" className="font-medium underline underline-offset-4">
+                  {pendingMail} email{pendingMail === 1 ? "" : "s"} about your applications
+                </Link>{" "}
+                <span className="text-muted-foreground">suggest{pendingMail === 1 ? "s" : ""} a move. Nothing changes until you accept.</span>
+              </p>
+            )}
             <p className="text-sm text-muted-foreground">
               {o.today === 0 ? "No jobs added today." : `${o.today} job${o.today === 1 ? "" : "s"} added today.`}{" "}
               {o.review > 0 && (

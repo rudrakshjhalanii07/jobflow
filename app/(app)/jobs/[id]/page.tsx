@@ -20,6 +20,8 @@ import { duplicateReport, withApplications } from "@/lib/applications/duplicate-
 import { listStatuses } from "@/lib/applications/queries";
 import { absoluteDate, employmentLabel, formatDay, formatExperience, formatSalary, relativeDate, workplaceLabel } from "@/lib/format";
 import { effectiveRelevance, firstOf, getJob } from "@/lib/jobs/queries";
+import { postingEmails } from "@/lib/outreach/extract";
+import { PostingEmails } from "@/components/contacts/posting-emails";
 import { EligibilityOverride, JobNotes, RelevanceOverride } from "./job-controls";
 
 export const metadata: Metadata = { title: "Job" };
@@ -55,6 +57,12 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
   const chips = chipsFor(match, job.job_technologies);
   const company = Array.isArray(job.companies) ? job.companies[0] : job.companies;
   const link = job.apply_url ?? job.source_url;
+  const emails = postingEmails(job.description);
+  const savedContacts: Record<string, string> = {};
+  if (emails.length) {
+    const { data } = await supabase.from("contacts").select("id, email").eq("user_id", user.id).in("email", emails.map((e) => e.email));
+    for (const c of data ?? []) if (c.email) savedContacts[c.email.toLowerCase()] = c.id;
+  }
   const sources = [...new Set((job.job_sightings ?? []).map((s) => s.source))];
   const facts: [string, string | null][] = [
     ["Location", job.location],
@@ -204,6 +212,15 @@ async function JobDetail({ params, searchParams }: PageProps<"/jobs/[id]">) {
             </h2>
             <AgencyReading signal={report.agency} postingCompany={job.company_name} />
           </section>
+
+          {emails.length > 0 && (
+            <section aria-labelledby="posting-emails" className="space-y-3">
+              <h2 id="posting-emails" className="text-xl">
+                Addresses in the posting
+              </h2>
+              <PostingEmails jobId={job.id} emails={emails} saved={savedContacts} />
+            </section>
+          )}
 
           {duplicates.length > 0 && (
             <section aria-labelledby="duplicates" className="space-y-3">

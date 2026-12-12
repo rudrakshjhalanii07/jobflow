@@ -132,7 +132,9 @@ export type ApplicationDetail = NonNullable<Awaited<ReturnType<typeof getApplica
 // --- follow-ups across applications -------------------------------------------------
 
 const FOLLOW_UP_COLUMNS =
-  "id, kind, title, due_at, status, note, application:applications!follow_up_reminders_application_owner_fk!inner(id, status:application_statuses!inner(label, is_closed), job:jobs!applications_job_id_fkey!inner(id, title, company_name))";
+  "id, kind, title, due_at, status, note, application:applications!follow_up_reminders_application_owner_fk(id, status:application_statuses!inner(label, is_closed), job:jobs!applications_job_id_fkey!inner(id, title, company_name)), outreach:outreach!follow_up_reminders_outreach_id_fkey(id, subject, contact:contacts!outreach_contact_id_fkey(name))";
+
+export type FollowUpKindFilter = "interview" | "application_follow_up" | "outreach_follow_up";
 
 /**
  * Pending interviews and follow-ups for every application, sorted by due date
@@ -142,14 +144,14 @@ const FOLLOW_UP_COLUMNS =
 export async function listFollowUps(
   supabase: ServerSupabase,
   userId: string,
-  { now = new Date(), timeZone, kind, limit = 500 }: { now?: Date; timeZone?: string | null; kind?: "interview" | "application_follow_up"; limit?: number } = {},
+  { now = new Date(), timeZone, kind, limit = 500 }: { now?: Date; timeZone?: string | null; kind?: FollowUpKindFilter; limit?: number } = {},
 ) {
   const query = supabase
     .from("follow_up_reminders")
     .select(FOLLOW_UP_COLUMNS)
     .eq("user_id", userId)
     .in("status", ["pending", "notified"])
-    .in("kind", kind ? [kind] : ["interview", "application_follow_up"])
+    .in("kind", kind ? [kind] : ["interview", "application_follow_up", "outreach_follow_up"])
     .order("due_at", { ascending: true })
     .order("id", { ascending: true })
     .limit(limit);
