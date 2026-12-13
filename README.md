@@ -61,6 +61,8 @@ rule or phrase behind it.
 
 ![Jobs table](docs/screenshots/jobs-table.png)
 
+![An application with its interviews, notes and materials](docs/screenshots/application-detail.png)
+
 ## You run your own copy
 
 There is no hosted service. Each person deploys their own JobFlow and owns
