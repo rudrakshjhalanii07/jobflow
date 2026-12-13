@@ -10,6 +10,8 @@ export type Json =
   | Json[]
 
 export type Database = {
+  // Allows to automatically instantiate createClient with right options
+  // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
     PostgrestVersion: "17.1"
   }
@@ -27,6 +29,7 @@ export type Database = {
           job_id: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           action: string
           application_id?: string | null
@@ -83,6 +86,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           application_id?: string | null
           approved_at?: string | null
@@ -143,6 +147,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -181,6 +186,7 @@ export type Database = {
           trigger: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           application_id: string
           ats: string
@@ -251,6 +257,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           agency_company_id?: string | null
           applied_at?: string | null
@@ -363,6 +370,7 @@ export type Database = {
           user_id: string
           website: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           domain?: string | null
@@ -417,6 +425,7 @@ export type Database = {
           user_id: string
           website: string | null
         }
+        ComputedFields: never
         Insert: {
           ats_keys?: string[]
           attempts?: number
@@ -478,6 +487,7 @@ export type Database = {
           user_id: string
           verification_status: string
         }
+        ComputedFields: never
         Insert: {
           company_id?: string | null
           created_at?: string
@@ -539,6 +549,7 @@ export type Database = {
           url: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           end_date?: string | null
@@ -593,6 +604,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           application_id?: string | null
           completed_at?: string | null
@@ -647,6 +659,45 @@ export type Database = {
           },
         ]
       }
+      interview_prep: {
+        Row: {
+          application_id: string
+          created_at: string
+          notes: string | null
+          questions_to_ask: string | null
+          research: string | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          created_at?: string
+          notes?: string | null
+          questions_to_ask?: string | null
+          research?: string | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          application_id?: string
+          created_at?: string
+          notes?: string | null
+          questions_to_ask?: string | null
+          research?: string | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "interview_prep_application_owner_fk"
+            columns: ["application_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       job_eligibility: {
         Row: {
           computed_at: string
@@ -658,6 +709,7 @@ export type Database = {
           user_id: string
           verdict: string
         }
+        ComputedFields: never
         Insert: {
           computed_at?: string
           job_id: string
@@ -702,6 +754,7 @@ export type Database = {
           rule_version: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           computed_at?: string
           excluded_hits?: string[]
@@ -750,6 +803,7 @@ export type Database = {
           url: string | null
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           external_id?: string | null
@@ -799,6 +853,7 @@ export type Database = {
           tech_slug: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           in_title?: boolean
@@ -872,6 +927,7 @@ export type Database = {
           user_id: string
           workplace_type: string | null
         }
+        ComputedFields: never
         Insert: {
           apply_url?: string | null
           canonical_url?: string | null
@@ -991,6 +1047,7 @@ export type Database = {
           suggestion_state: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           application_id?: string | null
           contact_id?: string | null
@@ -1055,6 +1112,87 @@ export type Database = {
           },
         ]
       }
+      offers: {
+        Row: {
+          application_id: string
+          base_amount: number
+          base_period: string
+          benefits: string | null
+          bonus_amount: number | null
+          created_at: string
+          currency: string
+          decision_deadline: string | null
+          employment_type: string | null
+          equity_annual_value: number | null
+          equity_summary: string | null
+          id: string
+          location: string | null
+          notes: string | null
+          received_on: string
+          signing_bonus: number | null
+          start_date: string | null
+          status: string
+          updated_at: string
+          user_id: string
+          workplace_type: string | null
+        }
+        ComputedFields: never
+        Insert: {
+          application_id: string
+          base_amount: number
+          base_period?: string
+          benefits?: string | null
+          bonus_amount?: number | null
+          created_at?: string
+          currency: string
+          decision_deadline?: string | null
+          employment_type?: string | null
+          equity_annual_value?: number | null
+          equity_summary?: string | null
+          id?: string
+          location?: string | null
+          notes?: string | null
+          received_on?: string
+          signing_bonus?: number | null
+          start_date?: string | null
+          status?: string
+          updated_at?: string
+          user_id: string
+          workplace_type?: string | null
+        }
+        Update: {
+          application_id?: string
+          base_amount?: number
+          base_period?: string
+          benefits?: string | null
+          bonus_amount?: number | null
+          created_at?: string
+          currency?: string
+          decision_deadline?: string | null
+          employment_type?: string | null
+          equity_annual_value?: number | null
+          equity_summary?: string | null
+          id?: string
+          location?: string | null
+          notes?: string | null
+          received_on?: string
+          signing_bonus?: number | null
+          start_date?: string | null
+          status?: string
+          updated_at?: string
+          user_id?: string
+          workplace_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "offers_application_owner_fk"
+            columns: ["application_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "applications"
+            referencedColumns: ["id", "user_id"]
+          },
+        ]
+      }
       outreach: {
         Row: {
           application_id: string | null
@@ -1080,6 +1218,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           application_id?: string | null
           approved_at?: string | null
@@ -1163,6 +1302,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           category: string
           created_at?: string
@@ -1219,6 +1359,7 @@ export type Database = {
           workplace_types: string[]
           years_experience: number | null
         }
+        ComputedFields: never
         Insert: {
           accepts_contractor?: boolean
           contact_email?: string | null
@@ -1306,6 +1447,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           application_id?: string | null
           approved_at?: string | null
@@ -1378,6 +1520,7 @@ export type Database = {
           title: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           canonical_url?: string | null
           company_name: string
@@ -1446,6 +1589,7 @@ export type Database = {
           user_id: string
           verified_at: string | null
         }
+        ComputedFields: never
         Insert: {
           board_key?: string | null
           company_id?: string | null
@@ -1517,6 +1661,7 @@ export type Database = {
           updated_count: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           duplicate_count?: number

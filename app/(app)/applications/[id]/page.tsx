@@ -28,6 +28,11 @@ import { SubmissionList } from "@/components/prefill/submission-list";
 import { mailViews } from "@/lib/mail/view";
 import { listMail, listOutreach, listSubmissions } from "@/lib/outreach/queries";
 import { OUTREACH_KIND_LABELS, OUTREACH_STATUS_LABELS, type OutreachKind, type OutreachStatus } from "@/lib/outreach/schema";
+import { OfferForm } from "@/components/interviews/offer-form";
+import { PrepFactsPanel } from "@/components/interviews/prep-facts";
+import { PrepForm } from "@/components/interviews/prep-form";
+import { getOffer, getPrep, prepInputs } from "@/lib/interviews/queries";
+import { prepFacts } from "@/lib/interviews/schema";
 import { ApplicationDates, ApplicationDetailsForm, ApplicationPeopleForm, DeleteApplication, type DateRow } from "./application-controls";
 
 export const metadata: Metadata = { title: "Application" };
@@ -128,6 +133,16 @@ function describe(entry: HistoryRow, timeZone: string | null): string {
       return "Outreach put in Gmail drafts";
     case "contact.created":
       return "Saved a contact";
+    case "application.prep_updated":
+      return "Updated the interview prep sheet";
+    case "application.round_notes_updated":
+      return `Notes on “${d.title}”`;
+    case "offer.recorded":
+      return `Recorded an offer (${d.currency})`;
+    case "offer.updated":
+      return d.to ? `Offer: ${d.from} → ${d.to}` : "Edited the offer";
+    case "offer.deleted":
+      return "Deleted the offer";
     case "application.people_updated": {
       const fields = Array.isArray(d.fields) ? d.fields.map((f) => FIELD_LABELS[String(f)] ?? String(f)) : [];
       return fields.length ? `Updated ${fields.join(", ")}` : "Updated who's involved";
@@ -168,7 +183,7 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
   const suggest = !app.channel && !app.agency_company_id && signal?.involvement === "agency" ? signal : null;
   const suggestedMode = suggest ? (suggest.client === "disclosed" && suggest.clientName ? "named" : "undisclosed") : null;
   const employerLabel = employerMode === "undisclosed" ? "Client not disclosed" : employerMode === "named" ? employer?.name : job?.company_name;
-  const [materials, resumes, library, entries, submissions, mail, outreach] = await Promise.all([
+  const [materials, resumes, library, entries, submissions, mail, outreach, prep, prepIn, offer] = await Promise.all([
     listMaterials(supabase, user.id, app.id),
     listResumes(supabase, user.id),
     listLibrary(supabase, user.id),
@@ -176,7 +191,14 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
     listSubmissions(supabase, user.id, app.id),
     listMail(supabase, user.id, { applicationId: app.id, limit: 50 }),
     listOutreach(supabase, user.id, { applicationId: app.id }),
+    getPrep(supabase, user.id, app.id),
+    prepInputs(supabase, user.id, app),
+    getOffer(supabase, user.id, app.id),
   ]);
+  const facts = prepFacts({ jobTechs: prepIn.jobTechs, entries, stack: prepIn.stack });
+  const statusKey = status?.system_key ?? null;
+  const showOffer = Boolean(offer) || statusKey === "offer";
+  const money = (n: number | null) => (n === null || n === undefined ? "" : String(Number(n)));
   const stageLabels = new Map(statuses.filter((s) => s.system_key).map((s) => [s.system_key!, s.label]));
   const mailItems = mailViews(mail, { labels: stageLabels, timeZone: tz, choices: new Map() });
   const materialView = (m: (typeof materials)[number]) => ({
@@ -207,8 +229,22 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
             {job && <RelevanceMark relevance={effectiveRelevance(job)} overridden={Boolean(job.relevance_override)} />}
             <h1 className="text-3xl leading-tight sm:text-4xl">{job?.title}</h1>
             <p className="text-base">
-              <span className="font-medium">{employerLabel}</span>
-              {agency && <span className="text-muted-foreground"> · via {agency.name}</span>}
+              {employerMode !== "undisclosed" && (employer?.id ?? job?.company_id) ? (
+                <Link href={`/companies/${employer?.id ?? job?.company_id}`} className="font-medium hover:underline hover:underline-offset-4">
+                  {employerLabel}
+                </Link>
+              ) : (
+                <span className="font-medium">{employerLabel}</span>
+              )}
+              {agency && (
+                <span className="text-muted-foreground">
+                  {" "}
+                  · via{" "}
+                  <Link href={`/companies/${agency.id}`} className="hover:underline hover:underline-offset-4">
+                    {agency.name}
+                  </Link>
+                </span>
+              )}
               {job?.location && <span className="text-muted-foreground"> · {job.location}</span>}
               {workplaceLabel(job?.workplace_type ?? null) && <span className="text-muted-foreground"> · {workplaceLabel(job?.workplace_type ?? null)}</span>}
             </p>
@@ -310,6 +346,67 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
               <MailList items={mailItems} showApplication={false} />
             </>
           )}
+
+          <h2 id="prep" className="pt-6 text-xl">
+            Interview prep
+          </h2>
+          <div className="space-y-4">
+            <p className="max-w-2xl text-sm text-muted-foreground">
+              Beside your notes: the posting&rsquo;s stack against yours and the entries in your library that cover it, quoted as you wrote them. Notes on each round go
+              on its date, under Interviews and follow-ups.
+            </p>
+            <PrepFactsPanel facts={facts} labels={prepIn.labels} contacts={prepIn.contacts} answers={prepIn.answers} />
+            <PrepForm applicationId={app.id} values={{ research: prep?.research ?? "", questionsToAsk: prep?.questions_to_ask ?? "", notes: prep?.notes ?? "" }} />
+          </div>
+
+          <h2 id="offer" className="pt-6 text-xl">
+            Offer
+          </h2>
+          {(() => {
+            const form = (
+              <OfferForm
+                applicationId={app.id}
+                exists={Boolean(offer)}
+                values={{
+                  currency: offer?.currency ?? "",
+                  baseAmount: money(offer?.base_amount ?? null),
+                  basePeriod: offer?.base_period ?? "year",
+                  bonusAmount: money(offer?.bonus_amount ?? null),
+                  signingBonus: money(offer?.signing_bonus ?? null),
+                  equitySummary: offer?.equity_summary ?? "",
+                  equityAnnualValue: money(offer?.equity_annual_value ?? null),
+                  benefits: offer?.benefits ?? "",
+                  workplaceType: offer?.workplace_type ?? "",
+                  location: offer?.location ?? "",
+                  employmentType: offer?.employment_type ?? "",
+                  startDate: offer?.start_date ?? "",
+                  decisionDeadline: offer?.decision_deadline ?? "",
+                  receivedOn: offer?.received_on ?? "",
+                  status: offer?.status ?? "pending",
+                  notes: offer?.notes ?? "",
+                }}
+              />
+            );
+            return showOffer ? (
+              <div className="space-y-3">
+                {offer && (
+                  <p className="text-sm text-muted-foreground">
+                    Compare it with your other offers on{" "}
+                    <Link href="/offers" className="underline underline-offset-4">
+                      Offers
+                    </Link>
+                    .
+                  </p>
+                )}
+                {form}
+              </div>
+            ) : (
+              <details className="text-sm">
+                <summary className="cursor-pointer text-muted-foreground hover:text-foreground">Record an offer</summary>
+                <div className="pt-4">{form}</div>
+              </details>
+            );
+          })()}
 
           <h2 id="people" className="pt-6 text-xl">
             Who&rsquo;s involved

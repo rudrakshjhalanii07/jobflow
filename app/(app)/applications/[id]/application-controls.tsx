@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { APPLICATION_CHANNEL_LABELS, APPLICATION_CHANNELS, APPLICATION_DATE_KINDS, APPLICATION_DATE_LABELS, type EmployerMode } from "@/lib/applications/schema";
 import { cn } from "@/lib/utils";
+import { RoundNote } from "@/components/interviews/round-note";
 import {
   addApplicationDate,
   deleteApplication,
@@ -133,17 +134,20 @@ export function ApplicationDates({ applicationId, dates }: { applicationId: stri
             const done = d.status === "done" || d.status === "dismissed";
             return (
               <li key={d.id} className="flex items-start justify-between gap-3 py-3 text-sm">
-                <div className={cn("min-w-0", done && "text-muted-foreground line-through decoration-muted-foreground/50")}>
-                  <p>
-                    <span className="mr-2 inline-flex h-5 items-center rounded bg-muted px-1.5 text-xs text-muted-foreground no-underline">
-                      {APPLICATION_DATE_LABELS[d.kind as keyof typeof APPLICATION_DATE_LABELS] ?? d.kind}
-                    </span>
-                    <span className="font-medium">{d.title}</span>
-                  </p>
-                  <p className={cn("text-muted-foreground", !done && d.past && "font-medium text-amber-ink")}>
-                    {d.when}
-                    {!done && d.past && (d.kind === "application_follow_up" ? " · due" : " · passed")}
-                  </p>
+                <div className="min-w-0">
+                  <div className={cn(done && "text-muted-foreground line-through decoration-muted-foreground/50")}>
+                    <p>
+                      <span className="mr-2 inline-flex h-5 items-center rounded bg-muted px-1.5 text-xs text-muted-foreground no-underline">
+                        {APPLICATION_DATE_LABELS[d.kind as keyof typeof APPLICATION_DATE_LABELS] ?? d.kind}
+                      </span>
+                      <span className="font-medium">{d.title}</span>
+                    </p>
+                    <p className={cn("text-muted-foreground", !done && d.past && "font-medium text-amber-ink")}>
+                      {d.when}
+                      {!done && d.past && (d.kind === "application_follow_up" ? " · due" : " · passed")}
+                    </p>
+                  </div>
+                  {d.kind === "interview" && <RoundNote reminderId={d.id} title={d.title} note={d.note} />}
                 </div>
                 <div className="flex shrink-0 gap-1">
                   <Button

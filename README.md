@@ -145,9 +145,9 @@ that isn't `@example.test`.
 | --- | --- |
 | 1. Foundation: auth, onboarding, matching, dedup, manual entry | Done |
 | 2. Job CRM: applications pipeline, filters, table views, pagination | Done |
-| 3. Automatic collection from job boards (Greenhouse, Lever, Ashby, Remotive, Arbeitnow) | In progress |
-| 4. Companies, contacts, outreach drafts, follow-up reminders | Planned |
-| 5. Analytics and polish | Planned |
+| 3. Automatic collection: Greenhouse, Lever, Ashby, Workable, Recruitee, Personio, HN, LinkedIn alert emails; daily HN link check | Done |
+| 4. Companies, contacts, outreach drafts, follow-up reminders | Done |
+| 5. Interviews and offers, analytics, daily digest email | Done |
 
 Architecture, decisions and known limits are in [DEVELOPMENT.md](DEVELOPMENT.md).
 

@@ -409,6 +409,8 @@ recorded in the remote `supabase_migrations.schema_migrations` table.
 | applications | Created only by explicit action; one per job; `status_id` → own status; derived `next_interview_at` / `next_follow_up_at` |
 | follow_up_reminders | Application interview and follow-up dates (M2); general reminders in M4 |
 | contacts, outreach | Milestone 4 |
+| interview_prep | One prep sheet per application: your research, questions to ask, notes (5F) |
+| offers | One offer per application, in its own currency: base and period, bonus, signing, equity, terms, status (5F) |
 | experience_entries | The only source of facts about you: roles, projects, education…, with highlights and technologies (5A-3) |
 | resumes | Base and tailored résumés: a quoted selection from the library, optional PDF in the private `resumes` bucket, draft/approved (5A-3) |
 | application_materials | Cover letters and answers per application, plus the answer library (`application_id` NULL); draft/approved (5A-3) |
@@ -1148,7 +1150,8 @@ roles land in Irrelevant).
 
 ### Milestone 4: Companies, contacts, outreach, follow-ups
 
-Contacts, outreach and follow-ups: built in Phase 5E (below). Companies page still to come.
+Contacts, outreach and follow-ups: built in Phase 5E (below). Companies page:
+built 2026-12-13 (see "Phase 5F" below).
 ### Milestone 5: Analytics, polish, deployment
 
 ### Phase 5A-1: application tracker and follow-ups ✅ (2026-12-12)
@@ -1528,6 +1531,123 @@ regenerated from live. They are stricter (`NonNullable<Json>` for
 non-null jsonb columns), which tightened two casts in the résumé actions
 and the prefill script.
 
+### Phase 5F, Companies, scheduled link check, daily digest (2026-12-13)
+
+**Interviews and offers (5F).** Nothing here moves an application or contacts anyone.
+
+- **Prep sheet** (application page → Interview prep). Your notes in three fields:
+  what you found out, questions to ask them, and free notes
+  (`interview_prep`, one row per application). Beside them, read live
+  and never stored:
+  - the posting's stack, marked against yours;
+  - "gaps": required technologies that none of your library entries mention;
+  - up to four library entries that cover the stack, with their own
+    highlights quoted as written (`prepFacts`, `lib/interviews/schema.ts`);
+  - your approved library answers;
+  - your contacts at the employer or agency.
+- **Round notes.** Each interview date has its own notes (who, format,
+  what they asked, how it went), kept in `follow_up_reminders.note`. They
+  stay readable after the date is marked done. **Interviews**
+  (`/interviews`) lists every interview date: coming up (with whether prep
+  has started), then past ones.
+- **Offers** (application page → Offer, then `/offers`). One per
+  application:
+  - base pay per year, month or hour, plus yearly target bonus, signing
+    bonus, equity terms and your own yearly equity estimate;
+  - where, arrangement, received / answer-by / start dates, status
+    (Deciding, Negotiating, Accepted, Declined, Expired) and notes.
+
+  Recording an offer doesn't move the application to Offer. The comparison
+  page shows yearly base, "each year" (base + bonus + equity estimate) and
+  "first year" (+ signing), each in the offer's own currency. They're
+  compared in the currency most offers use. JobFlow never looks rates up:
+  you type each rate, and it lives only in the page URL (`?rate_USD=84.5`).
+  Hourly pay is annualised at 2,080 h, and the page says so. Answer dates
+  within three days are highlighted.
+- **Analytics** (`/analytics`) is computed from applications and their
+  status history (`activity_log` rows written by the status trigger), so
+  nothing is estimated (`lib/analytics/compute.ts`):
+  - sent, heard back (rejections count), reached interview, and median days
+    to a first answer;
+  - applications per week (12 weeks);
+  - how far they got;
+  - outcomes by source, by channel, and with or without an agency;
+  - where everything is now.
+
+  A later open stage implies the earlier ones. Rates are shown with their
+  counts.
+
+**Companies** (`/companies`, `/companies/[id]`).
+
+- "Yours" lists companies with an application, a contact or outreach; "All"
+  lists every company a job came from.
+- A company's page has:
+  - your applications there as the employer;
+  - applications it handles as a recruiting agency, listed separately with
+    the client (or "Client not disclosed"). They count for the employer,
+    per the agency rules;
+  - its jobs (open first), people, outreach, and emails matched to its
+    applications or people.
+- You can edit website, industry, HQ, size, funding stage and notes. A
+  website sets the domain, which the Gmail watch list uses. The name stays
+  as collected.
+- The application page links the employer and agency to their pages.
+
+**Scheduled HN link check.** `POST /api/link-check` (same bearer secret)
+runs `pnpm check-links --write` for the owner. pg_cron job
+`jobflow-link-check` runs it daily at 04:53 UTC (10:23 in India), after
+discovery, through `private.request_link_check()` and the same Vault
+secrets. Jobs are checked least-recently-checked first, so a run cut off at
+240 s carries on from there the next day. Each run is logged as
+`link_check.run` (counts only). The script still works by hand.
+
+**Daily digest email** (`GET /api/digest?since=…`, read-only;
+`integrations/daily-digest/`).
+
+- Contents, in this order:
+  - interviews in the next two days;
+  - offers to answer within three days;
+  - follow-ups due today or overdue;
+  - emails waiting for a decision;
+  - new jobs in Discover's default view since the last digest (15 listed);
+  - link-check closures.
+- An Apps Script in its own project sends it once a day, only to the
+  account it runs as (`Session.getEffectiveUser()`). A unit test checks the
+  script's one send call and its recipient. The Gmail replies script still
+  has no send call.
+- Quiet days send nothing unless `DIGEST_SEND_EMPTY` is set.
+
+**Not built: Remotive.** Checked 2026-12-13:
+
+- `remotive.com/robots.txt` has `Disallow: /api/*` for every user agent,
+  and JobFlow respects robots.txt everywhere (owner decision), as with
+  SmartRecruiters.
+- The free API now returns 12 jobs in total (3 in software), delayed 24 h.
+
+Schema (`20261213120000_interviews_offers_link_check.sql`, additive only):
+
+- `interview_prep` and `offers`, with owner-only RLS (8 policies), composite
+  `(application_id, user_id)` FKs (cascade on delete) and `updated_at`
+  triggers;
+- `activity_log.entity_type` gains `offer`;
+- `private.request_link_check()` and the cron job.
+
+Replayed on PGlite against live fingerprints (taken 2026-12-13): 35
+checks, all passing. They cover:
+
+- no existing row, policy or cron job changes;
+- a failure part-way leaves nothing behind;
+- ownership and value checks hold under RLS;
+- the undo restores schema, data and cron exactly.
+
+The harness and undo are in `~/Backups/jobflow/2026-12-13-interviews-offers/`.
+
+Tests: 32 new unit tests (`lib/companies`, `lib/interviews`, `lib/analytics`,
+`lib/digest`, link-check ordering; 408 total). `e2e/interviews.spec.ts`
+covers the prep sheet, round notes, an offer that doesn't move the
+application, Offers, Analytics, the company page, and user B seeing none of
+it.
+
 ## Known limits
 
 - "Today" and "this week" counts use the server clock (UTC on Vercel), not
@@ -1542,7 +1662,7 @@ and the prefill script.
 - Jobs created before provenance was recorded have `submitted_via = NULL`
   ("unknown") and follow the automatic rules in Discover.
 - Closing covers Greenhouse, Lever and Ashby boards, and HN jobs through
-  `pnpm check-links` (run by hand, not scheduled yet). An HN post whose
+  the daily link check (`/api/link-check`, also `pnpm check-links`). An HN post whose
   apply link is a careers page closes only if the post is deleted or marked
   filled. Jobs you add yourself and jobs on dormant boards are never marked
   closed.
@@ -1573,3 +1693,10 @@ and the prefill script.
 - The Gmail script needs its own one-time setup
   (`integrations/gmail-replies/README.md`). Until then, Create Gmail
   draft waits; copying the text and "I sent it" work without it.
+- Offers are compared only at exchange rates you type; taxes, contractor
+  costs and cost of living aren't included.
+- Analytics trusts the status history. Moving an application straight to a
+  late stage counts the earlier ones as reached, and an application you
+  never moved past Applied counts as "no answer yet".
+- The daily digest needs its own Apps Script setup
+  (`integrations/daily-digest/README.md`).

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { linkAction } from "./link-check-run";
+import { leastRecentlyChecked, linkAction, summarizeLinkCheck } from "./link-check-run";
 import { atsPostingFromUrl, combine, filledPhrase, hnVerdict, pageVerdict, type LinkVerdict } from "./link-check";
 
 describe("filledPhrase", () => {
@@ -97,5 +97,37 @@ describe("linkAction", () => {
   });
   it("flags a broken link without closing", () => {
     expect(linkAction(v("link_broken"), { closed_at: null, closedByCheck: false })).toBe("flag");
+  });
+});
+
+describe("leastRecentlyChecked (scheduled runs rotate through every job)", () => {
+  const job = (id: string, link_check?: Record<string, string>) => ({ id, source_metadata: link_check ? { link_check } : {} });
+  it("puts never-checked jobs first, then the longest since a check or attempt", () => {
+    const ordered = leastRecentlyChecked([
+      job("recent", { checked_at: "2026-12-12T00:00:00Z" }),
+      job("never-a"),
+      job("old", { checked_at: "2026-12-01T00:00:00Z" }),
+      job("old-but-tried", { checked_at: "2026-11-01T00:00:00Z", last_attempt_at: "2026-12-11T00:00:00Z" }),
+      job("never-b"),
+    ]);
+    expect(ordered.map((j) => j.id)).toEqual(["never-a", "never-b", "old", "old-but-tried", "recent"]);
+  });
+  it("ignores unreadable timestamps", () => {
+    expect(leastRecentlyChecked([job("a", { checked_at: "2026-12-12T00:00:00Z" }), job("b", { checked_at: "garbage" })]).map((j) => j.id)).toEqual(["b", "a"]);
+  });
+});
+
+describe("summarizeLinkCheck", () => {
+  it("counts actions and unknown verdicts", () => {
+    const v = (verdict: LinkVerdict["verdict"]): LinkVerdict => ({ verdict, reason: "r" });
+    expect(
+      summarizeLinkCheck([
+        { action: "close", result: v("closed") },
+        { action: "none", result: v("unknown") },
+        { action: "flag", result: v("link_broken") },
+        { action: "reopen", result: v("open") },
+        { action: "none", result: v("open") },
+      ]),
+    ).toEqual({ checked: 5, close: 1, reopen: 1, flag: 1, unknown: 1 });
   });
 });
