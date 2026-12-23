@@ -12,6 +12,7 @@ import {
   WORKPLACE_TYPES,
 } from "@/lib/domain";
 import { many, one, parsePaging, type Paging, type SearchParams } from "@/lib/list-params";
+import { CITY_SLUGS } from "./cities";
 
 export const JOB_SORTS = ["newest", "posted", "relevance", "salary", "company", "title"] as const;
 export type JobSort = (typeof JOB_SORTS)[number];
@@ -52,6 +53,8 @@ export const jobFiltersSchema = z.object({
   status: z.enum([...TRIAGE_STATUSES, "active", "all"]).optional().catch(undefined),
   source: z.enum(JOB_SOURCES).optional().catch(undefined),
   workplace: z.enum(WORKPLACE_TYPES).optional().catch(undefined),
+  /** A city (or metro) the location names: "mumbai" also matches Navi Mumbai and Thane. */
+  city: z.enum(CITY_SLUGS).optional().catch(undefined),
   employment: z.enum(EMPLOYMENT_TYPES).optional().catch(undefined),
   /** Your years of experience: keeps jobs whose range includes it (open ends count). */
   exp: z.coerce.number().min(0).max(60).optional().catch(undefined),
@@ -82,6 +85,7 @@ export function parseJobListState(params: SearchParams): JobListState {
     status: one(params, "status"),
     source: one(params, "source"),
     workplace: one(params, "workplace"),
+    city: one(params, "city"),
     employment: one(params, "employment"),
     exp: one(params, "exp"),
     salary: one(params, "salary"),
@@ -118,6 +122,7 @@ export function jobStateParams(state: JobListState): Record<string, string | str
     status: f.status,
     source: f.source,
     workplace: f.workplace,
+    city: f.city,
     employment: f.employment,
     exp: f.exp?.toString(),
     salary: f.salary?.toString(),

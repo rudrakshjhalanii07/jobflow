@@ -17,6 +17,7 @@ import {
   WORKPLACE_LABELS,
   WORKPLACE_TYPES,
 } from "@/lib/domain";
+import { cityBySlug, type City } from "@/lib/jobs/cities";
 import { MAX_TECH_FILTERS, POSTED_LABELS, POSTED_WITHIN, type JobFilters } from "@/lib/jobs/filters";
 import { cn } from "@/lib/utils";
 import { routeLabel } from "./eligibility";
@@ -62,9 +63,44 @@ function NumberField({ name, label, value, hint, step }: { name: string; label: 
   );
 }
 
+/** Cities your jobs name, India first; a metro includes its satellite towns. */
+function CitySelect({ value, cities }: { value?: string; cities: { india: City[]; elsewhere: City[] } }) {
+  const listed = [...cities.india, ...cities.elsewhere].some((c) => c.slug === value);
+  const chosen = value && !listed ? cityBySlug(value) : null;
+  return (
+    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+      City
+      {/* Labelled implicitly by the wrapping <label>. ux-lint-disable-next-line select-without-label */}
+      <select name="city" aria-label="City" defaultValue={value ?? ""} className={fieldClass}>
+        <option value="">Any</option>
+        {chosen && <option value={chosen.slug}>{chosen.name}</option>}
+        {cities.india.length > 0 && (
+          <optgroup label="India">
+            {cities.india.map((c) => (
+              <option key={c.slug} value={c.slug}>
+                {c.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {cities.elsewhere.length > 0 && (
+          <optgroup label="Elsewhere">
+            {cities.elsewhere.map((c) => (
+              <option key={c.slug} value={c.slug}>
+                {c.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+    </label>
+  );
+}
+
 export type FilterOptions = {
   companies: { id: string; name: string }[];
   technologies: { slug: string; label: string }[];
+  cities: { india: City[]; elsewhere: City[] };
 };
 
 /**
@@ -131,6 +167,7 @@ export function JobFiltersForm({
           />
         )}
         <Select name="workplace" label="Workplace" value={filters.workplace} allLabel="Any" options={WORKPLACE_TYPES.map((w) => ({ value: w, label: WORKPLACE_LABELS[w] }))} />
+        <CitySelect value={filters.city} cities={options.cities} />
         <div className="flex gap-2">
           <Button type="submit" variant="secondary" className="h-9">
             Apply

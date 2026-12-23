@@ -1,3 +1,4 @@
+import { cityOptions, cityOrFilter } from "./cities";
 import "server-only";
 import { z } from "zod";
 import { RELEVANCE, type Relevance } from "@/lib/domain";
@@ -59,6 +60,10 @@ export async function listJobs(supabase: ServerSupabase, userId: string, state: 
     if (options.discover && f.show !== "all") query = query.is("closed_at", null);
     if (f.source) query = query.eq("source", f.source);
     if (f.workplace) query = query.eq("workplace_type", f.workplace);
+    if (f.city) {
+      const city = cityOrFilter(f.city);
+      if (city) query = query.or(city);
+    }
     if (f.employment) query = query.eq("employment_type", f.employment);
     if (f.company) query = query.eq("company_id", f.company);
     if (f.exp !== undefined) {
@@ -123,16 +128,19 @@ export type JobListItem = Awaited<ReturnType<typeof listJobs>>["jobs"][number];
 
 /** Options for the company and technology filters, from the user's own jobs. */
 export async function jobFilterOptions(supabase: ServerSupabase, userId: string) {
-  const [companies, techs] = await Promise.all([
+  const [companies, techs, locations] = await Promise.all([
     supabase.from("companies").select("id, name").eq("user_id", userId).order("name").limit(1000),
     supabase.from("job_technologies").select("tech_slug").eq("user_id", userId).limit(5000),
+    supabase.from("jobs").select("location").eq("user_id", userId).not("location", "is", null).limit(5000),
   ]);
   if (companies.error) throw new Error(`Could not load companies: ${companies.error.message}`);
   if (techs.error) throw new Error(`Could not load technologies: ${techs.error.message}`);
+  if (locations.error) throw new Error(`Could not load locations: ${locations.error.message}`);
   const slugs = [...new Set((techs.data ?? []).map((t) => t.tech_slug))];
   return {
     companies: companies.data ?? [],
     technologies: slugs.map((slug) => ({ slug, label: techLabel(slug) })).sort((a, b) => a.label.localeCompare(b.label)),
+    cities: cityOptions((locations.data ?? []).map((l) => l.location)),
   };
 }
 

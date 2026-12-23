@@ -33,7 +33,9 @@ rule or phrase behind it.
   the agency are kept apart, an undisclosed client stays undisclosed, and
   you're warned before applying to the same role twice through different
   agencies. Agency jobs are ranked like any other.
-- **Filters and sorts.** Relevance, status, workplace, employment type, your
+- **Filters and sorts.** Relevance, status, workplace, city (a metro takes
+  in its other names and satellite towns: Bangalore is Bengaluru, Navi Mumbai
+  is Mumbai, Gurugram is Delhi NCR), employment type, your
   experience, minimum pay, technologies (all of), date posted, company and
   source, in a list or a sortable table, with server-side paging.
 - **Tracks applications.** A Kanban board and a table over the same data.
