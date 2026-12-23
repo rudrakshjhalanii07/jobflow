@@ -23,6 +23,7 @@ import {
 } from "@/lib/applications/schema";
 import { alreadyApplied, duplicateReport, lightJobs, warningDetails, withApplications, type DuplicateRow } from "@/lib/applications/duplicate-check";
 import { normalizeCompanyName } from "@/lib/ingestion/normalize";
+import { pickResume, type PickableResume, type ResumePick } from "@/lib/materials/resume-pick";
 import { outreachDaysSchema } from "@/lib/outreach/schema";
 import type { Json } from "@/lib/supabase/database.types";
 
@@ -55,6 +56,33 @@ async function log(
     details: entry.details ?? {},
   });
   if (error) console.error("[applications] activity log failed", entry.action, error.message);
+}
+
+/** Your base résumés, in the shape the picker reads. */
+async function pickableResumes({ supabase, user }: Session): Promise<PickableResume[]> {
+  const { data, error } = await supabase
+    .from("resumes")
+    .select("id, name, kind, status, content, updated_at")
+    .eq("user_id", user.id)
+    .eq("kind", "base");
+  if (error) {
+    console.error("[applications] could not load résumés to suggest one", error.message);
+    return [];
+  }
+  return (data ?? []).map((r) => {
+    const content = r.content as { headline?: unknown } | null;
+    return { id: r.id, name: r.name, kind: r.kind, status: r.status, headline: typeof content?.headline === "string" ? content.headline : null, updatedAt: r.updated_at };
+  });
+}
+
+/** Records which résumé a new application was given, and why. */
+async function logResumePick(session: Session, applicationId: string, jobId: string, pick: ResumePick) {
+  await log(session, {
+    applicationId,
+    jobId,
+    action: "application.resume_suggested",
+    details: { resume_id: pick.id, name: pick.name, track: pick.track, exact: pick.exact, reason: pick.reason },
+  });
 }
 
 async function ownStatus({ supabase, user }: Session, statusId: string) {
@@ -180,7 +208,7 @@ export async function createApplication(_prev: CreateApplicationState, formData:
 
   const { data: job, error: jobError } = await supabase
     .from("jobs")
-    .select("id, company_id")
+    .select("id, company_id, title")
     .eq("user_id", user.id)
     .eq("id", input.jobId)
     .maybeSingle();
@@ -200,6 +228,8 @@ export async function createApplication(_prev: CreateApplicationState, formData:
       duplicates: repeats.map(toWarning),
     };
 
+  // Start with the résumé that fits the role; you can change it on the application.
+  const pick = pickResume(job.title, await pickableResumes(session));
   const { data, error } = await supabase
     .from("applications")
     .insert({
@@ -207,6 +237,7 @@ export async function createApplication(_prev: CreateApplicationState, formData:
       job_id: job.id,
       company_id: job.company_id,
       status_id: status.id,
+      resume_id: pick?.id ?? null,
       applied_at: input.appliedAt ?? appliedAtOnStatusChange(status, null, (await getProfile(user.id))?.timezone),
     })
     .select("id, job_id, applied_at")
@@ -218,6 +249,7 @@ export async function createApplication(_prev: CreateApplicationState, formData:
   }
   if (error) return { error: `Could not create the application: ${error.message}` };
   if (repeats.length) await logOverride(session, data.id, job.id, "create", repeats);
+  if (pick) await logResumePick(session, data.id, job.id, pick);
   await applyFollowUpPlan(session, data, status);
   redirect(`/applications/${data.id}?created=1`);
 }
@@ -288,7 +320,7 @@ export async function startApplications(jobIds: string[]): Promise<StartResult> 
   if (!parsed.success) return { error: "Invalid request" };
 
   const [{ data: jobs, error: jobsError }, { data: taken, error: takenError }, statuses] = await Promise.all([
-    supabase.from("jobs").select("id, company_id").eq("user_id", user.id).in("id", parsed.data),
+    supabase.from("jobs").select("id, company_id, title").eq("user_id", user.id).in("id", parsed.data),
     supabase.from("applications").select("job_id").eq("user_id", user.id).in("job_id", parsed.data),
     loadStatuses(session),
   ]);
@@ -303,6 +335,7 @@ export async function startApplications(jobIds: string[]): Promise<StartResult> 
   const held: { jobId: string; title: string }[] = [];
   const startedNow = new Set<string>();
   const index = fresh.length ? await lightJobs(supabase, user.id) : [];
+  const resumes = fresh.length ? await pickableResumes(session) : [];
   for (const job of fresh) {
     const report = await duplicateReport(supabase, user.id, job.id, index);
     const repeats = (report?.duplicates ?? []).filter((r) => r.application || startedNow.has(r.jobId));
@@ -310,12 +343,18 @@ export async function startApplications(jobIds: string[]): Promise<StartResult> 
       held.push({ jobId: job.id, title: index.find((r) => r.id === job.id)?.title ?? "A job" });
       continue;
     }
-    const { error } = await supabase.from("applications").insert({ user_id: user.id, job_id: job.id, company_id: job.company_id, status_id: status.id });
+    const pick = pickResume(job.title, resumes);
+    const { data: started, error } = await supabase
+      .from("applications")
+      .insert({ user_id: user.id, job_id: job.id, company_id: job.company_id, status_id: status.id, resume_id: pick?.id ?? null })
+      .select("id")
+      .single();
     if (error?.code === UNIQUE_VIOLATION) existing++;
     else if (error) return { error: `Could not start the application: ${error.message}`, created, existing, held };
     else {
       created++;
       startedNow.add(job.id);
+      if (pick) await logResumePick(session, started.id, job.id, pick);
     }
   }
   refresh();

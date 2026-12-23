@@ -33,6 +33,7 @@ import { PrepFactsPanel } from "@/components/interviews/prep-facts";
 import { PrepForm } from "@/components/interviews/prep-form";
 import { getOffer, getPrep, prepInputs } from "@/lib/interviews/queries";
 import { prepFacts } from "@/lib/interviews/schema";
+import { pickResume } from "@/lib/materials/resume-pick";
 import { ApplicationDates, ApplicationDetailsForm, ApplicationPeopleForm, DeleteApplication, type DateRow } from "./application-controls";
 
 export const metadata: Metadata = { title: "Application" };
@@ -99,6 +100,8 @@ function describe(entry: HistoryRow, timeZone: string | null): string {
       return `Tailored “${d.base}” for this job`;
     case "application.resume_set":
       return d.name ? `Résumé set to “${d.name}”` : "Résumé cleared";
+    case "application.resume_suggested":
+      return `Started with the résumé “${d.name}”: ${d.reason}`;
     case "resume.approved":
       return "Approved the tailored résumé";
     case "resume.updated":
@@ -290,6 +293,20 @@ async function ApplicationDetail({ params, searchParams }: PageProps<"/applicati
           <ApplicationMaterials
             applicationId={app.id}
             resumeId={app.resume_id}
+            suggestion={(() => {
+              const pick = pickResume(
+                job?.title ?? "",
+                resumes.map((r) => ({
+                  id: r.id,
+                  name: r.name,
+                  kind: r.kind,
+                  status: r.status,
+                  headline: typeof (r.content as { headline?: unknown } | null)?.headline === "string" ? (r.content as { headline: string }).headline : null,
+                  updatedAt: r.updated_at,
+                })),
+              );
+              return pick ? { id: pick.id, name: pick.name, reason: pick.reason } : null;
+            })()}
             resumes={resumes.map((r) => ({ id: r.id, name: r.name, kind: r.kind, status: r.status, forThisApplication: r.application_id === app.id }))}
             coverLetters={materials.filter((m) => m.kind === "cover_letter").map(materialView)}
             answers={materials.filter((m) => m.kind === "answer").map(materialView)}

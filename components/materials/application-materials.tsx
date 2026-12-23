@@ -21,6 +21,7 @@ const selectClass = "h-9 rounded-md border border-input bg-card px-2 text-sm";
 export function ApplicationMaterials({
   applicationId,
   resumeId,
+  suggestion,
   resumes,
   coverLetters,
   answers,
@@ -30,6 +31,8 @@ export function ApplicationMaterials({
 }: {
   applicationId: string;
   resumeId: string | null;
+  /** The base résumé that fits this job's title, and why. */
+  suggestion: { id: string; name: string; reason: string } | null;
   resumes: ResumeOption[];
   coverLetters: MaterialView[];
   answers: MaterialView[];
@@ -108,6 +111,31 @@ export function ApplicationMaterials({
             </Link>
           )}
         </div>
+        {suggestion && (
+          <p className="text-xs text-muted-foreground">
+            {suggestion.id === resumeId ? (
+              <>Matched to this role. {suggestion.reason}</>
+            ) : (
+              <>
+                Suggested for this role: <span className="font-medium text-foreground">{suggestion.name}</span>. {suggestion.reason}{" "}
+                <button
+                  type="button"
+                  className="font-medium text-foreground underline underline-offset-2 disabled:opacity-50"
+                  disabled={pending}
+                  onClick={() =>
+                    start(async () => {
+                      const r = await setApplicationResume({ applicationId, resumeId: suggestion.id });
+                      if (r.error) toast.error(r.error);
+                      else toast.success("Résumé saved");
+                    })
+                  }
+                >
+                  Use it
+                </button>
+              </>
+            )}
+          </p>
+        )}
         {bases.length > 0 ? (
           <div className="flex flex-wrap items-end gap-3">
             <div className="flex flex-col gap-1 text-xs text-muted-foreground">

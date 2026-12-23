@@ -45,7 +45,9 @@ rule or phrase behind it.
   projects and approved answers feeds tailored résumés (printable to PDF),
   cover letters and outreach drafts. Every draft is checked against the
   library: numbers, technologies or years of experience it can't trace are
-  blocked until you decide.
+  blocked until you decide. Keep a base résumé per kind of role (product,
+  full stack, backend…) and a new application starts with the one that
+  fits the job's title, with the words that decided it; you can change it.
 - **Fills forms, never submits.** `pnpm prefill <application id>` opens the
   application form in your own Chrome, fills what it knows from approved
   material and stops. It never presses Submit, ticks consent boxes or
